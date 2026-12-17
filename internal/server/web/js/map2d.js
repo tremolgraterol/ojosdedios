@@ -333,28 +333,45 @@ function renderDeck() {
 
   overlay.setProps({ layers: [
     // ── capa METEO (premium): campos interpolados, DEBAJO de los tracks ──
-    // el campo es un bitmap continuo (bilinear sobre la grilla) — cubre todo
-    // el viewport sin depender de iconos ni de la densidad de nodos.
-    new deck.BitmapLayer({
+    // campo MUNDIAL grosero (cubre el globo sin interactuar) + LOCAL fino
+    // sobre el viewport; bitmaps bilineales, nunca iconos aislados.
+    // deck revienta con image undefined → capa solo existe si hay canvas.
+    ...(state.meteo.world?.field ? [new deck.BitmapLayer({
+      id: "meteo-world",
+      visible: visible.meteo,
+      image: state.meteo.world.field,
+      bounds: state.meteo.world.bbox,
+      opacity: 1, pickable: false,
+      updateTriggers: { image: state.meteo.at },
+    })] : []),
+    ...(state.meteo.world?.seaField ? [new deck.BitmapLayer({
+      id: "meteo-world-sea",
+      visible: visible.meteo,
+      image: state.meteo.world.seaField,
+      bounds: state.meteo.world.bbox,
+      opacity: 1, pickable: false,
+      updateTriggers: { image: state.meteo.at },
+    })] : []),
+    ...(state.meteo.local?.field ? [new deck.BitmapLayer({
       id: "meteo-field",
-      visible: visible.meteo && !!state.meteo.field,
-      image: state.meteo.field,
-      bounds: state.meteo.bbox || [0, 0, 0, 0],
+      visible: visible.meteo,
+      image: state.meteo.local.field,
+      bounds: state.meteo.local.bbox,
       opacity: 1, pickable: false,
       updateTriggers: { image: state.meteo.at },
-    }),
-    new deck.BitmapLayer({
+    })] : []),
+    ...(state.meteo.local?.seaField ? [new deck.BitmapLayer({
       id: "meteo-sea-field",
-      visible: visible.meteo && !!state.meteo.seaField,
-      image: state.meteo.seaField,
-      bounds: state.meteo.bbox || [0, 0, 0, 0],
+      visible: visible.meteo,
+      image: state.meteo.local.seaField,
+      bounds: state.meteo.local.bbox,
       opacity: 1, pickable: false,
       updateTriggers: { image: state.meteo.at },
-    }),
-    // flechas de dirección — solo a zoom alto, referencia no protagonista
+    })] : []),
+    // flechas de dirección — solo a zoom alto sobre la grilla local
     new deck.IconLayer({
       id: "meteo-wind",
-      data: visible.meteo && z >= 5 ? state.meteo.pts : [],
+      data: visible.meteo && z >= 5 && state.meteo.local ? state.meteo.local.pts : [],
       iconAtlas: getMeteoAtlas().url,
       iconMapping: getMeteoAtlas().mapping,
       getIcon: () => "arrow",
