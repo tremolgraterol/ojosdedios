@@ -4,11 +4,13 @@ import { initUI, updateStats, updateFeeds } from "./ui.js";
 import { init2D, render2D } from "./map2d.js";
 import { render3D, move3D, init3D } from "./view3d.js";
 import { connect, refreshTrails } from "./net.js";
+import { initReplay } from "./replay.js";
 import { tickSelCard } from "./popup.js";
 
 async function main() {
   state.cfg = await fetch("/api/config").then(r => r.json()).catch(() => ({}));
   initUI();
+  initReplay();
   init2D();
   // pre-calienta Cesium oculto (visibility:hidden conserva tamaño) → los
   // tiles del globo llegan antes de que el usuario pulse 3D

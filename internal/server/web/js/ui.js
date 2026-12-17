@@ -249,6 +249,9 @@ function initUI() {
       propFilter.country = propFilter.source = "";
       applyFilterChange();
     }
+    // features premium visibles solo con sesión
+    const rp = document.getElementById("replay-btn");
+    if (rp) rp.classList.toggle("hidden", !state.authed);
     buildPanel(); updatePanelCounts(); updatePanelFeeds(state.feeds);
   });
   const lp = document.getElementById("lpanel");

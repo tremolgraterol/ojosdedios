@@ -168,6 +168,22 @@ button.filter:not(.on) { opacity: 0.45; }
 #authbox input:focus { border-color: rgba(0,229,255,.55); }
 #auth-msg { font-size: 10px; color: var(--c-bad); min-height: 12px; }
 
+/* replay: barra temporal inferior (premium) */
+#replay-btn { font-size: 14px; }
+#replaybar {
+  position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px;
+  width: min(620px, 72vw); padding: 8px 12px;
+  background: rgba(10, 15, 26, 0.95); border: 1px solid rgba(255,170,0,.35);
+  border-radius: 8px; box-shadow: var(--glow); z-index: 90;
+}
+#replaybar input[type=range] { flex: 1; accent-color: var(--c-warn); }
+#rp-time {
+  font-family: monospace; font-size: 11px; color: var(--c-warn);
+  min-width: 140px; text-align: center; font-variant-numeric: tabular-nums;
+}
+#rp-exit { color: var(--c-ok); }
+
 #map2d, #cesium3d {
   position: absolute;
   top: 44px; left: 0; right: 0; bottom: 0;

@@ -39,6 +39,9 @@ window.addEventListener("pageshow", e => {
 });
 
 function handleEvent(ev) {
+  // en modo replay el mapa muestra el pasado — el live no debe pisarlo
+  if (state.replaying &&
+      (ev.type === "snapshot" || ev.type === "track" || ev.type === "track-remove")) return;
   switch (ev.type) {
     case "snapshot": {
       const feats = ev.data?.tracks?.features || [];

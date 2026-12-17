@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -98,6 +99,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/ninjas/{what}", s.handleNinjas)
 	s.mux.HandleFunc("GET /api/ninjas/logo", s.handleLogo)
 	s.mux.HandleFunc("GET /api/status", s.handleStatus)
+	s.mux.HandleFunc("GET /api/replay", s.auth.requireAuth(s.handleReplay))
 	s.mux.HandleFunc("POST /api/login", s.handleLogin)
 	s.mux.HandleFunc("POST /api/logout", s.handleLogout)
 	s.mux.HandleFunc("GET /api/session", s.handleSession)
@@ -208,6 +210,97 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 		},
 		"properties": map[string]any{"id": id, "points": len(coords)},
 	})
+}
+
+// handleReplay — GET /api/replay?at=<ms>&span_m=<min>
+// Snapshot INTERPOLADO de todos los tracks en un instante pasado.
+// Requiere sesión (requireAuth). Los tracks aportan kind/meta/callsign;
+// track_history aporta la posición en `at`. Un track sin puntos que
+// cubran `at` (±3min) no aparece — mejor ausente que posición inventada.
+func (s *Server) handleReplay(w http.ResponseWriter, r *http.Request) {
+	atMs, err := strconv.ParseInt(r.URL.Query().Get("at"), 10, 64)
+	if err != nil || atMs <= 0 {
+		writeJSON(w, 400, map[string]string{"error": "at requerido (unix ms)"})
+		return
+	}
+	at := time.UnixMilli(atMs)
+	if at.After(time.Now().Add(2 * time.Minute)) {
+		writeJSON(w, 400, map[string]string{"error": "at en el futuro"})
+		return
+	}
+	spanM, _ := strconv.Atoi(r.URL.Query().Get("span_m"))
+	if spanM <= 0 || spanM > 24*60 {
+		spanM = 180 // 3h por defecto
+	}
+	// La ventana debe cubrir puntos ANTERIORES a `at` (bracket inferior):
+	// [at-15m .. ahora], topada por el span pedido.
+	window := time.Since(at) + 15*time.Minute
+	if max := time.Duration(spanM) * time.Minute; window > max {
+		window = max
+	}
+	ctx := r.Context()
+	trails, err := s.st.Trails(ctx, window, 0)
+	if err != nil {
+		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		return
+	}
+	tracks, err := s.st.Tracks(ctx)
+	if err != nil {
+		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		return
+	}
+	feats := make([]map[string]any, 0, len(tracks))
+	for _, t := range tracks {
+		pts := trails[t.ID]
+		if len(pts) == 0 {
+			continue
+		}
+		pos, ok := interpAt(pts, at, 3*time.Minute)
+		if !ok {
+			continue
+		}
+		tt := *t
+		tt.Lat, tt.Lon = pos.Lat, pos.Lon
+		tt.AltM, tt.Heading, tt.SpeedMS = pos.AltM, pos.Heading, pos.SpeedMS
+		tt.UpdatedAt = at
+		feats = append(feats, tt.GeoJSON())
+	}
+	writeJSON(w, 200, model.FeatureCollection(feats))
+}
+
+// interpAt interpola la posición en `at` sobre puntos cronológicos.
+// Dentro del rango: lerp entre puntos bracket (gap >15min → punto previo,
+// interpolar a través de un hueco de feed sería inventar trayectoria).
+// Fuera del rango: endpoint más cercano si queda a ≤grace.
+func interpAt(pts []model.TrackPoint, at time.Time, grace time.Duration) (model.TrackPoint, bool) {
+	i := sort.Search(len(pts), func(i int) bool { return !pts[i].TS.Before(at) })
+	switch {
+	case i == 0:
+		if pts[0].TS.Sub(at) <= grace {
+			return pts[0], true
+		}
+		return model.TrackPoint{}, false
+	case i == len(pts):
+		last := pts[len(pts)-1]
+		if at.Sub(last.TS) <= grace {
+			return last, true
+		}
+		return model.TrackPoint{}, false
+	}
+	a, b := pts[i-1], pts[i]
+	span := b.TS.Sub(a.TS)
+	if span <= 0 || span > 15*time.Minute {
+		return a, true
+	}
+	f := float64(at.Sub(a.TS)) / float64(span)
+	return model.TrackPoint{
+		TS:      at,
+		Lat:     a.Lat + (b.Lat-a.Lat)*f,
+		Lon:     a.Lon + (b.Lon-a.Lon)*f,
+		AltM:    a.AltM + (b.AltM-a.AltM)*f,
+		Heading: a.Heading + (b.Heading-a.Heading)*f,
+		SpeedMS: a.SpeedMS + (b.SpeedMS-a.SpeedMS)*f,
+	}, true
 }
 
 // handleRoute resuelve origen→destino de un vuelo por ICAO24 vía OpenSky.

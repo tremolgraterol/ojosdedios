@@ -15,8 +15,15 @@
   <span class="brand">◉ OJO DE DIOS</span>
   <span id="stats">conectando…</span>
   <div class="spacer"></div>
+  <button id="replay-btn" class="hidden" title="Replay histórico">◷</button>
   <button id="auth-btn" class="hidden" title="Acceso a funciones premium">◈</button>
   <button id="toggle3d" title="Cambiar vista 2D/3D">3D</button>
+</div>
+<div id="replaybar" class="hidden">
+  <button id="rp-play" title="Reproducir">▶</button>
+  <input id="rp-slider" type="range" min="0" max="1000" value="1000"/>
+  <span id="rp-time"></span>
+  <button id="rp-exit" title="Volver a tiempo real">✕ VIVO</button>
 </div>
 <div id="authbox" class="hidden">
   <input id="auth-user" placeholder="usuario" autocomplete="username"/>
