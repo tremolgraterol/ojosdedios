@@ -4,6 +4,7 @@ import { displayPos } from "./motion.js";
 import { hexA, toast, havKm, esc } from "./util.js";
 import { buildAcIcons, iconCanvas3D, buildAtlas, getAtlas, iconKey, iconSize } from "./icons.js";
 import { trackPopupHTML, cameraPopupHTML, meteoPopupHTML, enrichPopup, enrichWeather, airportLink } from "./popup.js";
+import { sampleMeteo } from "./meteo.js";
 import { loadRoute } from "./view3d.js";
 
 /* ---------- estilo del basemap ---------- */
@@ -177,14 +178,16 @@ function init2D() {
     state.map.on("click", e => {
       const hit = nearestTrack(e.point);
       if (!hit) {
-        // punto METEO? los iconos de grilla no son tracks — ficha aparte
-        const mp = pickMeteo(e.point);
-        if (mp) {
-          new maplibregl.Popup({ maxWidth: "300px" })
-            .setLngLat([mp.lon, mp.lat])
-            .setHTML(meteoPopupHTML(mp))
-            .addTo(state.map);
-          return;
+        // campo METEO activo → muestra interpolada en CUALQUIER punto
+        if (visible.meteo && state.meteo.pts.length) {
+          const mp = sampleMeteo(e.lngLat.lng, e.lngLat.lat);
+          if (mp) {
+            new maplibregl.Popup({ maxWidth: "300px" })
+              .setLngLat(e.lngLat)
+              .setHTML(meteoPopupHTML(mp))
+              .addTo(state.map);
+            return;
+          }
         }
         // clic en vacío → suelta la mira y cierra la ficha
         state.selectedTrack = null;
@@ -329,6 +332,41 @@ function renderDeck() {
   }
 
   overlay.setProps({ layers: [
+    // ── capa METEO (premium): campos interpolados, DEBAJO de los tracks ──
+    // el campo es un bitmap continuo (bilinear sobre la grilla) — cubre todo
+    // el viewport sin depender de iconos ni de la densidad de nodos.
+    new deck.BitmapLayer({
+      id: "meteo-field",
+      visible: visible.meteo && !!state.meteo.field,
+      image: state.meteo.field,
+      bounds: state.meteo.bbox || [0, 0, 0, 0],
+      opacity: 1, pickable: false,
+      updateTriggers: { image: state.meteo.at },
+    }),
+    new deck.BitmapLayer({
+      id: "meteo-sea-field",
+      visible: visible.meteo && !!state.meteo.seaField,
+      image: state.meteo.seaField,
+      bounds: state.meteo.bbox || [0, 0, 0, 0],
+      opacity: 1, pickable: false,
+      updateTriggers: { image: state.meteo.at },
+    }),
+    // flechas de dirección — solo a zoom alto, referencia no protagonista
+    new deck.IconLayer({
+      id: "meteo-wind",
+      data: visible.meteo && z >= 5 ? state.meteo.pts : [],
+      iconAtlas: getMeteoAtlas().url,
+      iconMapping: getMeteoAtlas().mapping,
+      getIcon: () => "arrow",
+      getPosition: q => [q.lon, q.lat],
+      getSize: 15, sizeUnits: "pixels",
+      // wdir meteo = "de dónde viene"; la flecha dibuja hacia dónde va (+180°)
+      getAngle: q => -(q.wdir + 180),
+      getColor: q => [...windColor(q.wspd).slice(0, 3), 200],
+      billboard: true,
+      pickable: false,
+      updateTriggers: { all: state.meteo.at },
+    }),
     // arcos de ataque: origen hostil → nuestra IP pública
     new deck.ArcLayer({
       id: "arcs", data: arcs,
@@ -405,47 +443,6 @@ function renderDeck() {
       getCollisionPriority: p =>
         p.emerg ? 3 : (p.military || p.naval) ? 2 : p.kind === "aircraft" ? 1 : 0,
     }),
-    // ── capa METEO (premium): anillos de ola ∝ altura, flechas de viento ──
-    // los puntos son estáticos entre fetches → updateTriggers solo por .at
-    new deck.ScatterplotLayer({
-      id: "meteo-sea", data: visible.meteo ? state.meteo.pts.filter(q => q.sea) : [],
-      getPosition: q => [q.lon, q.lat],
-      getRadius: q => 14 + (q.waveH || 0) * 9,
-      radiusUnits: "pixels",
-      filled: false, stroked: true,
-      getLineColor: [79, 195, 247, 160],
-      lineWidthMinPixels: 1.4,
-      pickable: true,
-      updateTriggers: { all: state.meteo.at },
-    }),
-    new deck.IconLayer({
-      id: "meteo-wind", data: visible.meteo ? state.meteo.pts : [],
-      iconAtlas: getMeteoAtlas().url,
-      iconMapping: getMeteoAtlas().mapping,
-      getIcon: () => "arrow",
-      getPosition: q => [q.lon, q.lat],
-      getSize: 22, sizeUnits: "pixels",
-      // wdir meteo = "de dónde viene"; la flecha dibuja hacia dónde va (+180°)
-      getAngle: q => -(q.wdir + 180),
-      getColor: q => windColor(q.wspd),
-      billboard: true,
-      pickable: true,
-      updateTriggers: { all: state.meteo.at },
-    }),
-    new deck.TextLayer({
-      id: "meteo-lbl",
-      data: visible.meteo && z >= 4.5 ? state.meteo.pts : [],
-      getPosition: q => [q.lon, q.lat],
-      getText: q => `${Math.round(q.wspd)}kn`,
-      getSize: 9, sizeUnits: "pixels",
-      getPixelOffset: [0, 16],
-      getTextAnchor: "middle", getAlignmentBaseline: "top",
-      fontFamily: "Segoe UI, sans-serif", fontSettings: { sdf: true },
-      outlineWidth: 2, outlineColor: [5, 8, 14, 230],
-      getColor: q => windColor(q.wspd),
-      pickable: false,
-      updateTriggers: { all: state.meteo.at },
-    }),
   ]});
 }
 
@@ -455,17 +452,8 @@ function nearestTrack(point) {
   if (!state.map || !overlay) return null;
   const info = overlay.pickObject({ x: point.x, y: point.y, radius: 12 });
   if (!info || !info.object) return null;
-  if (info.layer && info.layer.id.startsWith("meteo-")) return null; // va por pickMeteo
   const p = info.object;
   return state.tracks.get(p.id) || { properties: p };
-}
-
-// picking solo sobre capas meteo (flechas/anillos — objetos = puntos de grilla)
-function pickMeteo(point) {
-  if (!overlay || !visible.meteo) return null;
-  const info = overlay.pickObject({ x: point.x, y: point.y, radius: 14,
-    layerIds: ["meteo-wind", "meteo-sea"] });
-  return info && info.object ? info.object : null;
 }
 
 /* ---------- capa METEO: atlas propio (flecha máscara, teñida por getColor) */

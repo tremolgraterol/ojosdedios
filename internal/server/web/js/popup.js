@@ -417,7 +417,7 @@ function meteoPopupHTML(pt) {
     kv("viento", `${fmt(pt.wspd, " kn")} ${compass(pt.wdir)} (${Math.round(pt.wdir)}°)`),
     kv("ráfagas", pt.gust ? fmt(pt.gust, " kn") : null),
     kv("temp", pt.temp != null ? Math.round(pt.temp) + " °C" : null),
-    kv("humedad", pt.rh != null ? pt.rh + " %" : null),
+    kv("humedad", pt.rh != null ? Math.round(pt.rh) + " %" : null),
     kv("presión", pt.pres != null ? Math.round(pt.pres) + " hPa" : null),
   ];
   const sea = pt.sea ? [
