@@ -35,6 +35,28 @@ export function altExag(kind) { return kind === "aircraft" ? ALT_EXAG : 1; }
 
 export const EMPTY_FC = { type: "FeatureCollection", features: [] };
 
+/* ---------- filtro premium (gated a sesión) ----------
+   Modo whitelist: active=true → solo pasan tracks que cumplan TODOS
+   los criterios marcados (military|naval se OR-ean entre sí:
+   DEFENSA-NAVAL = ambos on). Capa visible por kind sigue mandando. */
+export const propFilter = {
+  active: false,
+  military: false,
+  naval: false,
+  country: "",   // ISO2 — "VE", "US"…
+  source: "",    // meta.source del feed (adsb, ais, threatintel…)
+};
+
+export function passesFilter(p) {
+  if (!visible[p.kind]) return false;
+  if (!propFilter.active) return true;
+  const wantMil = propFilter.military, wantNav = propFilter.naval;
+  if ((wantMil || wantNav) && !(wantMil && p.military || wantNav && p.naval)) return false;
+  if (propFilter.country && p.iso !== propFilter.country.toUpperCase()) return false;
+  if (propFilter.source && (p.meta?.source || "") !== propFilter.source) return false;
+  return true;
+}
+
 export const COUNTRY_ISO = {
   "United States": "US", "United Kingdom": "GB", "Germany": "DE", "France": "FR",
   "Spain": "ES", "Italy": "IT", "Netherlands": "NL", "Belgium": "BE", "Austria": "AT",

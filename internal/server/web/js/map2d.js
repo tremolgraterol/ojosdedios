@@ -1,5 +1,5 @@
 // map2d.js — MapLibre + overlay deck.gl interleaved (tracks en el GL del mapa).
-import { state, visible, EMPTY_FC, KIND_COLOR } from "./state.js";
+import { state, visible, passesFilter, EMPTY_FC, KIND_COLOR } from "./state.js";
 import { displayPos } from "./motion.js";
 import { hexA, toast, havKm, esc } from "./util.js";
 import { buildAcIcons, iconCanvas3D, buildAtlas, getAtlas, iconKey, iconSize } from "./icons.js";
@@ -305,7 +305,7 @@ function renderDeck() {
   const icons = [], labels = [], quakes = [], attacks = [], arcs = [];
   for (const f of state.tracks.values()) {
     const p = f.properties;
-    if (!visible[p.kind]) continue;
+    if (!passesFilter(p)) continue;
     if (p.kind === "vessel" && !showSea) continue;
     if (!inView(p)) continue;
     switch (p.kind) {
@@ -431,7 +431,7 @@ function render2D() {
     const seaZ = state.map.getZoom() >= 3;
     for (const [id, segs] of state.trails) {
       const trk = state.tracks.get(id);
-      if (!segs.length || !trk || !visible[trk.properties.kind]) continue;
+      if (!segs.length || !trk || !passesFilter(trk.properties)) continue;
       if (trk.properties.kind === "vessel" && !seaZ) continue; // LOD igual que tracks
       const p = trk.properties;
       // el trail termina en la posición PREDICHA: la punta toca el icono,

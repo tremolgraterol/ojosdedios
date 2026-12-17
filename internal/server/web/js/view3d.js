@@ -1,5 +1,5 @@
 // view3d.js — globo Cesium: BillboardCollection/PointPrimitive + trails + arcos.
-import { state, visible, KIND_COLOR, altExag } from "./state.js";
+import { state, visible, passesFilter, KIND_COLOR, altExag } from "./state.js";
 import { displayPos } from "./motion.js";
 import { esc, flagImg } from "./util.js";
 import { iconCanvas3D, classifyAircraft } from "./icons.js";
@@ -202,7 +202,7 @@ function rebuild3DTrails() {
   const camAlt = state.viewer.camera.positionCartographic?.height ?? 0;
   for (const [id, segs] of state.trails) {
     const trk = state.tracks.get(id);
-    if (!trk || !segs.length || !visible[trk.properties.kind]) continue;
+    if (!trk || !segs.length || !passesFilter(trk.properties)) continue;
     const kind = trk.properties.kind;
     // LOD igual que los billboards: barcos solo cuando la cámara está cerca
     if (kind === "vessel" && camAlt >= 15e6) continue;
@@ -512,7 +512,7 @@ function render3D() {
     const p = f.properties;
     const ent = primMap.get(p.id);
     // el ancla seleccionada reemplaza al icono de flota (GEV: bb.show=false)
-    const show = !!visible[p.kind] &&
+    const show = passesFilter(p) &&
       (p.kind !== "vessel" || lodVessel) &&
       !(selModelEnt && p.id === selModelId);
     if (ent) {

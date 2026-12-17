@@ -1,5 +1,5 @@
 // ui.js — panel de capas (estilo GEV), stats, toggle 3D.
-import { state, visible, KIND_COLOR } from "./state.js";
+import { state, visible, propFilter, KIND_COLOR } from "./state.js";
 import { toast } from "./util.js";
 import { render2D } from "./map2d.js";
 import { init3D } from "./view3d.js";
@@ -32,9 +32,28 @@ const LAYER_GROUPS = [
 
 const rowEls = new Map(); // kind -> {row, count, chip}
 
+/* filtro premium: solo con sesión (ver auth). Militar|naval se OR-ean;
+   país es AND extra. active se deriva: hay algún criterio marcado. */
+const FILTER_ROWS = [
+  { f: "military", icon: "✈", name: "solo militares", dot: "#ff4438" },
+  { f: "naval",    icon: "⚓", name: "solo navales",   dot: "#8a97a5" },
+];
+
+function refreshFilterActive() {
+  propFilter.active = !!(propFilter.military || propFilter.naval ||
+    propFilter.country || propFilter.source);
+}
+
+function applyFilterChange() {
+  refreshFilterActive();
+  state.dirtyT = state.dirtyTr = state.dirty3D = true;
+  render2D();
+}
+
 function buildPanel() {
   const el = document.getElementById("lpanel");
   if (!el) return;
+  rowEls.clear();
   let html = `<div class="lp-head">CAPAS</div>`;
   for (const g of LAYER_GROUPS) {
     html += `<div class="lp-group">${g.label}</div>`;
@@ -49,8 +68,27 @@ function buildPanel() {
       </div>`;
     }
   }
+  // grupo FILTROS — solo usuarios autenticados (premium)
+  if (state.authed) {
+    html += `<div class="lp-group${propFilter.active ? " fp-on" : ""}" id="fp-group">FILTROS ◈</div>`;
+    for (const r of FILTER_ROWS) {
+      html += `<div class="lrow frow${propFilter[r.f] ? " on" : ""}" data-f="${r.f}">
+        <span class="lr-dot" style="background:${r.dot}"></span>
+        <span class="lr-ico">${r.icon}</span>
+        <span class="lr-name">${r.name}</span>
+      </div>`;
+    }
+    html += `<div class="lrow frow fpreset" data-f="preset">
+        <span class="lr-ico">⚔</span>
+        <span class="lr-name">DEFENSA-NAVAL</span>
+      </div>
+      <div class="lrow fcty">
+        <span class="lr-ico">◍</span>
+        <input id="f-country" maxlength="2" placeholder="país ISO" value="${propFilter.country}"/>
+      </div>`;
+  }
   el.innerHTML = html;
-  el.querySelectorAll(".lrow").forEach(row => {
+  el.querySelectorAll(".lrow[data-k]").forEach(row => {
     const k = row.dataset.k;
     rowEls.set(k, {
       row,
@@ -63,6 +101,27 @@ function buildPanel() {
       state.dirtyT = state.dirtyC = state.dirtyTr = state.dirty3D = true;
       render2D();
     });
+  });
+  // wiring filtro premium
+  el.querySelectorAll(".frow").forEach(row => {
+    row.addEventListener("click", () => {
+      const f = row.dataset.f;
+      if (f === "preset") {
+        // DEFENSA-NAVAL: activa militar+naval de una vez
+        propFilter.military = propFilter.naval = true;
+      } else {
+        propFilter[f] = !propFilter[f];
+        row.classList.toggle("on", propFilter[f]);
+      }
+      applyFilterChange();
+      buildPanel(); // refresca .on del preset y el header fp-on
+      updatePanelCounts(); updatePanelFeeds(state.feeds);
+    });
+  });
+  const fcty = el.querySelector("#f-country");
+  if (fcty) fcty.addEventListener("input", () => {
+    propFilter.country = fcty.value.trim().toUpperCase();
+    applyFilterChange();
   });
 }
 
@@ -182,6 +241,16 @@ async function initAuth() {
 function initUI() {
   buildPanel();
   initAuth();
+  // login/logout → reconstruir el panel (aparece/desaparece FILTROS ◈);
+  // al salir se limpian los criterios para no dejar el mapa filtrado.
+  window.addEventListener("ojo:auth", () => {
+    if (!state.authed) {
+      propFilter.military = propFilter.naval = false;
+      propFilter.country = propFilter.source = "";
+      applyFilterChange();
+    }
+    buildPanel(); updatePanelCounts(); updatePanelFeeds(state.feeds);
+  });
   const lp = document.getElementById("lpanel");
   const lb = document.getElementById("layers-btn");
   if (lb && lp) lb.addEventListener("click", () => lp.classList.toggle("closed"));

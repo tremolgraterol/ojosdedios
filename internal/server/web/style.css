@@ -99,6 +99,18 @@ html, body {
 #lpanel .lr-chip.warm  { color: var(--c-warn); border-color: rgba(255, 170, 0, 0.4); }
 #lpanel .lr-chip.stale { color: #ff5050; border-color: rgba(255, 0, 64, 0.4); }
 
+/* grupo FILTROS (premium): mismo rail; header ámbar cuando filtra */
+#lpanel .lp-group.fp-on { color: var(--c-warn); text-shadow: 0 0 6px rgba(255,170,0,.4); }
+#lpanel .frow.on { outline: 1px solid rgba(255, 170, 0, 0.35); }
+#lpanel .fpreset { color: var(--c-warn); letter-spacing: .5px; }
+#lpanel .fcty input {
+  flex: 1; min-width: 0; background: #071018;
+  border: 1px solid rgba(0,229,255,.2); border-radius: 4px;
+  color: var(--c-text); font-size: 11px; padding: 3px 6px; outline: none;
+  text-transform: uppercase;
+}
+#lpanel .fcty input:focus { border-color: rgba(255,170,0,.5); }
+
 /* ficha con foto + grid de campos (popup 2D / infobox 3D) */
 .pp-media { margin: 4px 0 2px; }
 .pp-media img {
