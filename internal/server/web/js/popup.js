@@ -402,6 +402,34 @@ async function enrichWeather(el, lat, lon, seq) {
   } catch {}
 }
 
+/* ---------- capa METEO (premium): ficha de punto de grilla ---------- */
+
+const COMPASS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
+  "S", "SSO", "SO", "OSO", "O", "ONO", "NO", "NNO"];
+export function compass(deg) {
+  return deg == null ? "—" : COMPASS[Math.round(deg / 22.5) % 16];
+}
+
+// pt = punto de grilla de meteo.js {wspd,wdir,gust,temp,rh,pres,wave*,cur*,sea}
+function meteoPopupHTML(pt) {
+  const fmt = (v, u, d = 0) => v == null ? "—" : v.toFixed(d) + u;
+  const rows = [
+    kv("viento", `${fmt(pt.wspd, " kn")} ${compass(pt.wdir)} (${Math.round(pt.wdir)}°)`),
+    kv("ráfagas", pt.gust ? fmt(pt.gust, " kn") : null),
+    kv("temp", pt.temp != null ? Math.round(pt.temp) + " °C" : null),
+    kv("humedad", pt.rh != null ? pt.rh + " %" : null),
+    kv("presión", pt.pres != null ? Math.round(pt.pres) + " hPa" : null),
+  ];
+  const sea = pt.sea ? [
+    kv("ola", `${fmt(pt.waveH, " m", 1)} ${compass(pt.waveDir)} · ${fmt(pt.wavePer, " s", 0)}`),
+    kv("swell", fmt(pt.swell, " m", 1)),
+    kv("corriente", pt.curV != null ? `${fmt(pt.curV, " kn", 1)} ${compass(pt.curDir)}` : null),
+  ] : [];
+  return `<div class="popup-title">◈ METEO${pt.sea ? " · MAR" : ""}</div>` +
+    `<div class="pp-grid">${rows.concat(sea).join("")}</div>` +
+    `<div class="popup-meta">open-meteo · ${pt.lat.toFixed(2)}, ${pt.lon.toFixed(2)}</div>`;
+}
+
 // Sentimiento del titular de una noticia → badge POS/NEU/NEG.
 async function enrichSentiment(el, text, p, seq) {
   try {
@@ -454,4 +482,4 @@ function cameraPopupHTML(p) {
   return `<div class="popup-title">▣ ${esc(p.name || p.id)}</div>` +
     `<div class="popup-meta">${esc(p.source)}${p.meta && p.meta.area ? " · " + esc(p.meta.area) : ""}\n${links}</div>${media}`;
 }
-export { trackPopupHTML, cameraPopupHTML, photoHTML, enrichPopup, enrichAircraftCard, enrichWeather, airportInfo, airportLink, vesselSVG, vesselSVGInner, tickSelCard };
+export { trackPopupHTML, cameraPopupHTML, meteoPopupHTML, photoHTML, enrichPopup, enrichAircraftCard, enrichWeather, airportInfo, airportLink, vesselSVG, vesselSVGInner, tickSelCard };

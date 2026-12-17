@@ -17,9 +17,10 @@ export const state = {
   replaying: false, replayAt: 0, // modo replay: el mapa muestra el pasado
   airports: null, // FeatureCollection estático (openflights)
   selCard: null, // {popup?, el, id} — ficha abierta que sigue al track
+  meteo: { pts: [], at: 0 }, // grilla meteo del viewport (meteo.js)
 };
 export const TRAIL_REFRESH_MS = 45000;
-export const visible = { aircraft: true, vessel: true, camera: true, event: true, quake: true, volcano: true, news: true, satellite: true, threat: true, attack: true, airport: true };
+export const visible = { aircraft: true, vessel: true, camera: true, event: true, quake: true, volcano: true, news: true, satellite: true, threat: true, attack: true, airport: true, meteo: false };
 export const ALT_EXAG = 8;
 
 export const KIND_COLOR = {

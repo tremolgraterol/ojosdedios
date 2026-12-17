@@ -1,6 +1,7 @@
 // ui.js — panel de capas (estilo GEV), stats, toggle 3D.
 import { state, visible, propFilter, KIND_COLOR } from "./state.js";
 import { toast } from "./util.js";
+import { syncMeteo } from "./meteo.js";
 import { render2D } from "./map2d.js";
 import { init3D } from "./view3d.js";
 
@@ -86,6 +87,13 @@ function buildPanel() {
         <span class="lr-ico">◍</span>
         <input id="f-country" maxlength="2" placeholder="país ISO" value="${propFilter.country}"/>
       </div>`;
+    // AMBIENTE — capa meteo premium (open-meteo, grilla del viewport)
+    html += `<div class="lp-group">AMBIENTE ◈</div>
+      <div class="lrow frow${visible.meteo ? " on" : ""}" data-meteo="1">
+        <span class="lr-dot" style="background:#7fc9ff"></span>
+        <span class="lr-ico">≋</span>
+        <span class="lr-name">meteo · viento/mar</span>
+      </div>`;
   }
   el.innerHTML = html;
   el.querySelectorAll(".lrow[data-k]").forEach(row => {
@@ -122,6 +130,14 @@ function buildPanel() {
   if (fcty) fcty.addEventListener("input", () => {
     propFilter.country = fcty.value.trim().toUpperCase();
     applyFilterChange();
+  });
+  // capa meteo: toggle → fetch perezoso de la grilla del viewport
+  const mrow = el.querySelector("[data-meteo]");
+  if (mrow) mrow.addEventListener("click", () => {
+    visible.meteo = !visible.meteo;
+    mrow.classList.toggle("on", visible.meteo);
+    if (!visible.meteo) state.meteo.pts = []; // apagar = soltar los datos
+    syncMeteo();
   });
 }
 

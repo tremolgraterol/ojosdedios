@@ -45,8 +45,15 @@ los paths aceptan placeholders `{lat} {lon} {r}`).
 
 Auth premium (`OJO_USERS`): `POST /api/login` · `POST /api/logout` ·
 `GET /api/session` — cookie HMAC `ojo_sess` (12h). Endpoints gated usan
-`auth.requireAuth` (ej. `/api/replay`). Público = visor; autenticado =
+`auth.requireAuth`: `GET /api/replay?at=<ms>&span_m=<min>` interpola
+posiciones históricas de todos los tracks. Público = visor; autenticado =
 filtros avanzados + histórico + METEO.
+
+Frontend premium (gated a sesión): grupo FILTROS (propFilter: military/naval/
+país/fuente + preset DEFENSA-NAVAL), barra de replay temporal ◷ (`js/replay.js`),
+capa METEO (`js/meteo.js` — grilla 7×5 del viewport contra Open-Meteo
+forecast+marine, sin key, flechas de viento teñidas por velocidad + anillos
+de ola + ficha por punto).
 
 Eventos WS: `snapshot`, `track`, `track-remove`, `cameras`, `geofence`.
 

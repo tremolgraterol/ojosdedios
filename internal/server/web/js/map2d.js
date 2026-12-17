@@ -3,7 +3,7 @@ import { state, visible, passesFilter, EMPTY_FC, KIND_COLOR } from "./state.js";
 import { displayPos } from "./motion.js";
 import { hexA, toast, havKm, esc } from "./util.js";
 import { buildAcIcons, iconCanvas3D, buildAtlas, getAtlas, iconKey, iconSize } from "./icons.js";
-import { trackPopupHTML, cameraPopupHTML, enrichPopup, enrichWeather, airportLink } from "./popup.js";
+import { trackPopupHTML, cameraPopupHTML, meteoPopupHTML, enrichPopup, enrichWeather, airportLink } from "./popup.js";
 import { loadRoute } from "./view3d.js";
 
 /* ---------- estilo del basemap ---------- */
@@ -177,6 +177,15 @@ function init2D() {
     state.map.on("click", e => {
       const hit = nearestTrack(e.point);
       if (!hit) {
+        // punto METEO? los iconos de grilla no son tracks — ficha aparte
+        const mp = pickMeteo(e.point);
+        if (mp) {
+          new maplibregl.Popup({ maxWidth: "300px" })
+            .setLngLat([mp.lon, mp.lat])
+            .setHTML(meteoPopupHTML(mp))
+            .addTo(state.map);
+          return;
+        }
         // clic en vacío → suelta la mira y cierra la ficha
         state.selectedTrack = null;
         if (state.selCard && state.selCard.popup) { state.selCard.popup.remove(); state.selCard = null; }
@@ -396,6 +405,47 @@ function renderDeck() {
       getCollisionPriority: p =>
         p.emerg ? 3 : (p.military || p.naval) ? 2 : p.kind === "aircraft" ? 1 : 0,
     }),
+    // ── capa METEO (premium): anillos de ola ∝ altura, flechas de viento ──
+    // los puntos son estáticos entre fetches → updateTriggers solo por .at
+    new deck.ScatterplotLayer({
+      id: "meteo-sea", data: visible.meteo ? state.meteo.pts.filter(q => q.sea) : [],
+      getPosition: q => [q.lon, q.lat],
+      getRadius: q => 14 + (q.waveH || 0) * 9,
+      radiusUnits: "pixels",
+      filled: false, stroked: true,
+      getLineColor: [79, 195, 247, 160],
+      lineWidthMinPixels: 1.4,
+      pickable: true,
+      updateTriggers: { all: state.meteo.at },
+    }),
+    new deck.IconLayer({
+      id: "meteo-wind", data: visible.meteo ? state.meteo.pts : [],
+      iconAtlas: getMeteoAtlas().url,
+      iconMapping: getMeteoAtlas().mapping,
+      getIcon: () => "arrow",
+      getPosition: q => [q.lon, q.lat],
+      getSize: 22, sizeUnits: "pixels",
+      // wdir meteo = "de dónde viene"; la flecha dibuja hacia dónde va (+180°)
+      getAngle: q => -(q.wdir + 180),
+      getColor: q => windColor(q.wspd),
+      billboard: true,
+      pickable: true,
+      updateTriggers: { all: state.meteo.at },
+    }),
+    new deck.TextLayer({
+      id: "meteo-lbl",
+      data: visible.meteo && z >= 4.5 ? state.meteo.pts : [],
+      getPosition: q => [q.lon, q.lat],
+      getText: q => `${Math.round(q.wspd)}kn`,
+      getSize: 9, sizeUnits: "pixels",
+      getPixelOffset: [0, 16],
+      getTextAnchor: "middle", getAlignmentBaseline: "top",
+      fontFamily: "Segoe UI, sans-serif", fontSettings: { sdf: true },
+      outlineWidth: 2, outlineColor: [5, 8, 14, 230],
+      getColor: q => windColor(q.wspd),
+      pickable: false,
+      updateTriggers: { all: state.meteo.at },
+    }),
   ]});
 }
 
@@ -405,8 +455,42 @@ function nearestTrack(point) {
   if (!state.map || !overlay) return null;
   const info = overlay.pickObject({ x: point.x, y: point.y, radius: 12 });
   if (!info || !info.object) return null;
+  if (info.layer && info.layer.id.startsWith("meteo-")) return null; // va por pickMeteo
   const p = info.object;
   return state.tracks.get(p.id) || { properties: p };
+}
+
+// picking solo sobre capas meteo (flechas/anillos — objetos = puntos de grilla)
+function pickMeteo(point) {
+  if (!overlay || !visible.meteo) return null;
+  const info = overlay.pickObject({ x: point.x, y: point.y, radius: 14,
+    layerIds: ["meteo-wind", "meteo-sea"] });
+  return info && info.object ? info.object : null;
+}
+
+/* ---------- capa METEO: atlas propio (flecha máscara, teñida por getColor) */
+
+let meteoAtlas = null;
+function getMeteoAtlas() {
+  if (meteoAtlas) return meteoAtlas;
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = 32;
+  const c = cv.getContext("2d");
+  c.strokeStyle = c.fillStyle = "#fff"; c.lineWidth = 3; c.lineCap = "round";
+  c.beginPath(); c.moveTo(16, 28); c.lineTo(16, 7); c.stroke();         // astil
+  c.beginPath(); c.moveTo(8, 16); c.lineTo(16, 3); c.lineTo(24, 16); c.fill(); // punta ↑ (norte)
+  meteoAtlas = {
+    url: cv.toDataURL(),
+    mapping: { arrow: { x: 0, y: 0, width: 32, height: 32, mask: true } },
+  };
+  return meteoAtlas;
+}
+
+// escala tipo Beaufort: calm→huracán, de cian a rojo
+function windColor(kn) {
+  return kn < 8 ? [127, 216, 255, 220] : kn < 16 ? [0, 229, 255, 235]
+    : kn < 25 ? [255, 213, 74, 240] : kn < 33 ? [255, 154, 60, 245]
+    : [255, 77, 77, 250];
 }
 
 function render2D() {
