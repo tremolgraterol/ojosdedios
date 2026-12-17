@@ -15,22 +15,63 @@ function flagImg(p) {
 
 /* ---------- utilidades ---------- */
 
+/* ---------- ALERTAS: contenedor docked (antes toasts flotantes) ----------
+   Las alertas son un log con scroll, no ventanas emergentes: el mapa
+   nunca queda tapado. Badge = no leídas mientras está plegado.
+   kind "bad" (emergencias) despliega el panel solo — no se pierden. */
+
+const MAX_ALERTS = 50;
+let _unread = 0, _wired = false;
+
+function wireAlerts() {
+  if (_wired) return;
+  _wired = true;
+  const box = document.getElementById("alerts");
+  const badge = document.getElementById("al-badge");
+  if (!box || !badge) return;
+  badge.classList.add("zero");
+  document.getElementById("al-toggle").addEventListener("click", () => {
+    box.classList.toggle("collapsed");
+    if (!box.classList.contains("collapsed")) { // al abrir, todo leído
+      _unread = 0; badge.textContent = "0"; badge.classList.add("zero");
+    }
+  });
+  document.getElementById("al-clear").addEventListener("click", () => {
+    document.getElementById("al-list").innerHTML = "";
+    _unread = 0; badge.textContent = "0"; badge.classList.add("zero");
+  });
+}
+
 function toast(msg, kind, onClick) {
-  const box = document.getElementById("toasts");
-  // máximo 4 toasts: descarta los más viejos para no tapar el header
-  while (box.children.length >= 4) box.firstChild.remove();
+  wireAlerts();
+  const box = document.getElementById("alerts");
+  const list = document.getElementById("al-list");
+  const badge = document.getElementById("al-badge");
+  if (!list) return;
+  while (list.children.length >= MAX_ALERTS) list.lastChild.remove(); // FIFO
   const t = document.createElement("div");
-  t.className = "toast";
-  if (kind === "vessel") t.style.borderLeftColor = "#38a5ff";
-  else if (kind === "aircraft") t.style.borderLeftColor = "#ffb020";
+  t.className = "al-row" + (kind === "bad" ? " bad" : kind === "vessel" ? " vessel"
+    : kind === "aircraft" ? " aircraft" : "");
+  const hh = new Date().toLocaleTimeString("es-VE", { hour: "2-digit", minute: "2-digit" });
+  const ts = document.createElement("span");
+  ts.className = "al-t"; ts.textContent = hh;
+  const m = document.createElement("span");
+  m.className = "al-m"; m.textContent = msg;
+  t.append(ts, m);
   if (onClick) {
-    t.style.pointerEvents = "auto";
-    t.style.cursor = "pointer";
-    t.addEventListener("click", () => { onClick(); t.remove(); });
+    t.classList.add("clk");
+    t.addEventListener("click", onClick); // la fila queda en el log tras el clic
   }
-  t.textContent = msg;
-  box.appendChild(t);
-  setTimeout(() => t.remove(), 8500);
+  list.prepend(t);
+  // emergencia → desplegar siempre; el resto solo suma al badge plegado
+  if (kind === "bad") {
+    box.classList.remove("collapsed");
+    _unread = 0; badge.textContent = "0"; badge.classList.add("zero");
+  } else if (box.classList.contains("collapsed")) {
+    _unread++;
+    badge.textContent = String(_unread);
+    badge.classList.remove("zero");
+  }
 }
 
 function esc(s) {

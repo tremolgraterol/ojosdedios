@@ -257,32 +257,61 @@ button.filter:not(.on) { opacity: 0.45; }
 }
 #infobox .ib-x:hover { color: var(--c-primary); }
 
-#toasts {
+/* ALERTAS — contenedor docked (reemplaza toasts flotantes):
+   esquina fija, altura acotada, scroll interno; nunca invade el mapa.
+   Colapsado = solo la barra de título (~28px). */
+#alerts {
   position: fixed;
   bottom: 16px; right: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  width: 330px;
+  background: rgba(10, 15, 26, 0.95);
+  border: 1px solid rgba(255, 0, 64, 0.35);
+  border-radius: 6px;
+  box-shadow: var(--glow);
   z-index: 200;
-  pointer-events: none;
-  max-height: 40vh;
+  display: flex; flex-direction: column;
+  max-height: 42vh;
   overflow: hidden;
 }
-.toast {
-  background: rgba(10, 15, 26, 0.95);
-  border: 1px solid rgba(255, 0, 64, 0.4);
-  border-left: 3px solid var(--c-bad);
-  box-shadow: 0 0 12px rgba(255, 0, 64, 0.15);
-  padding: 8px 12px;
-  border-radius: 4px;
-  font-size: 12px;
-  max-width: 340px;
-  animation: fadeout 8s forwards;
+#al-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid rgba(255, 0, 64, 0.2);
+  cursor: default; user-select: none;
 }
-@keyframes fadeout {
-  0%, 80% { opacity: 1; }
-  100% { opacity: 0; }
+#alerts.collapsed #al-list { display: none; }
+#alerts.collapsed { max-height: none; }
+.al-title { font-size: 11px; font-weight: 700; letter-spacing: .08em; color: var(--c-bad); flex: 1; }
+#al-badge {
+  font-size: 10px; font-weight: 700; color: #fff;
+  background: var(--c-bad); border-radius: 8px;
+  padding: 1px 6px; min-width: 14px; text-align: center;
 }
+#al-badge.zero { opacity: .35; background: var(--c-dim); }
+#al-head button {
+  background: none; border: 0; color: var(--c-dim);
+  font-size: 12px; cursor: pointer; padding: 0 3px;
+}
+#al-head button:hover { color: var(--c-text); }
+#al-list {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  display: flex; flex-direction: column;
+}
+.al-row {
+  display: flex; gap: 6px; align-items: baseline;
+  padding: 5px 10px;
+  font-size: 11px; line-height: 1.35;
+  border-left: 3px solid var(--c-dim);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+.al-row.clk { cursor: pointer; }
+.al-row.clk:hover { background: rgba(0, 229, 255, 0.06); }
+.al-row .al-t { color: var(--c-dim); font-family: monospace; font-size: 10px; flex-shrink: 0; }
+.al-row.vessel { border-left-color: #38a5ff; }
+.al-row.aircraft { border-left-color: #ffb020; }
+.al-row.bad { border-left-color: var(--c-bad); background: rgba(255, 0, 64, 0.10); }
+.al-row.bad .al-m { color: #ffb3c0; font-weight: 600; }
 
 .maplibregl-popup-content {
   background: var(--c-card);

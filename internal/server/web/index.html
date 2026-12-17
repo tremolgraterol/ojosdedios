@@ -51,7 +51,15 @@
 </div>
 <div id="cesium3d" class="hidden"></div>
 <div id="infobox" class="hidden"></div>
-<div id="toasts"></div>
+<aside id="alerts" class="collapsed">
+  <div id="al-head">
+    <span class="al-title">⚠ ALERTAS</span>
+    <span id="al-badge">0</span>
+    <button id="al-clear" title="limpiar alertas">✕</button>
+    <button id="al-toggle" title="plegar/desplegar">▴</button>
+  </div>
+  <div id="al-list"></div>
+</aside>
 <script src="/vendor/maplibre/maplibre-gl.js"></script>
 <script src="/vendor/deckgl/dist.min.js"></script>
 <script>window.CESIUM_BASE_URL = "/vendor/cesium/";</script>
