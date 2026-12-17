@@ -1,0 +1,39 @@
+# Binarios
+ojo.exe
+ojo
+*.exe
+
+# Secretos
+.env
+.env.local
+
+# Datos locales
+data/
+*.db
+*.sqlite
+
+# Temporales
+on511.json
+nycdot_resp.txt
+
+# Logs y dumps de prueba en raiz
+*.log
+tile_test.png
+t1.json
+t2.json
+fi_test.json
+netlas_test.json
+nl2.json
+nl_geo.json
+nlx.json
+one_test.json
+sf511.json
+sf511ev.json
+shodan_test.json
+w50.json
+w50b.json
+windy_test.json
+
+# Respaldo portatil y referencia upstream (no son fuente)
+version_en_portatil/
+gods-eye-view/

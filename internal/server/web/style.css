@@ -1,0 +1,243 @@
+/* Ojo de Dios — chrome táctico con paleta JARVIS (cyan neon + negro profundo) */
+:root {
+  --c-primary: #00e5ff;   /* cian neon — acento principal */
+  --c-secondary: #0077ff; /* azul — acento secundario */
+  --c-ok: #00ff88;        /* verde matrix — ok/activo */
+  --c-warn: #ffaa00;      /* ambar — advertencia */
+  --c-bad: #ff0040;       /* rojo neon — peligro/ataque */
+  --c-bg: #020813;        /* negro navy profundo */
+  --c-card: #0a0f1a;      /* fondo de tarjetas */
+  --c-text: #e0ffff;      /* hielo — texto principal */
+  --c-dim: #6a9ba8;       /* teal apagado — texto secundario */
+  --c-edge: rgba(0, 229, 255, 0.22);  /* borde cyan sutil */
+  --glow: 0 0 14px rgba(0, 229, 255, 0.10), inset 0 0 14px rgba(0, 229, 255, 0.03);
+}
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--c-bg);
+  color: var(--c-text);
+  font-family: "Segoe UI", system-ui, sans-serif;
+  overflow: hidden;
+}
+
+#topbar {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 14px;
+  background: rgba(2, 8, 19, 0.88);
+  backdrop-filter: blur(6px);
+  border-bottom: 1px solid var(--c-edge);
+  box-shadow: 0 0 18px rgba(0, 229, 255, 0.08);
+  z-index: 100;
+}
+
+.brand {
+  color: var(--c-primary);
+  font-weight: 700;
+  letter-spacing: 2px;
+  font-size: 14px;
+  text-shadow: 0 0 8px rgba(0, 229, 255, 0.55);
+}
+
+#stats {
+  font-size: 12px;
+  color: var(--c-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+/* panel de capas — rail lateral izquierdo (patrón GEV) */
+#lpanel {
+  position: fixed; top: 52px; left: 10px; z-index: 7;
+  width: 208px;
+  background: rgba(10, 15, 26, 0.92); border: 1px solid var(--c-edge); border-radius: 8px;
+  box-shadow: var(--glow);
+  backdrop-filter: blur(6px);
+  padding: 6px 4px; user-select: none;
+  transition: transform .18s ease, opacity .18s ease;
+}
+#lpanel.closed { transform: translateX(-118%); opacity: 0; pointer-events: none; }
+#lpanel .lp-head {
+  font-size: 10px; font-weight: 700; letter-spacing: 2px;
+  color: var(--c-primary); padding: 2px 10px 6px;
+  text-shadow: 0 0 6px rgba(0, 229, 255, 0.4);
+}
+#lpanel .lp-group {
+  font-size: 9px; letter-spacing: 1.5px; color: #3d5a66;
+  padding: 7px 10px 3px; border-top: 1px solid rgba(0, 229, 255, 0.08);
+}
+#lpanel .lp-group:first-of-type { border-top: 0; }
+#lpanel .lrow {
+  display: flex; align-items: center; gap: 7px;
+  padding: 4px 10px; border-radius: 5px; cursor: pointer;
+  font-size: 12px; color: #b8d8e2;
+}
+#lpanel .lrow:hover { background: rgba(0, 229, 255, 0.07); }
+#lpanel .lrow:not(.on) { opacity: .38; }
+#lpanel .lr-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+#lpanel .lr-ico { width: 14px; text-align: center; flex: none; }
+#lpanel .lr-name { flex: 1; }
+#lpanel .lr-count {
+  font-family: monospace; font-size: 10px; color: var(--c-dim);
+  font-variant-numeric: tabular-nums;
+}
+#lpanel .lr-chip {
+  font-size: 8px; font-family: monospace; letter-spacing: .5px;
+  padding: 1px 5px; border-radius: 6px; min-width: 22px; text-align: center;
+  background: #071018; border: 1px solid rgba(0, 229, 255, 0.15); color: var(--c-dim);
+}
+#lpanel .lr-chip.on    { color: var(--c-ok); border-color: rgba(0, 255, 136, 0.4); text-shadow: 0 0 5px rgba(0,255,136,.5); }
+#lpanel .lr-chip.warm  { color: var(--c-warn); border-color: rgba(255, 170, 0, 0.4); }
+#lpanel .lr-chip.stale { color: #ff5050; border-color: rgba(255, 0, 64, 0.4); }
+
+/* ficha con foto + grid de campos (popup 2D / infobox 3D) */
+.pp-media { margin: 4px 0 2px; }
+.pp-media img {
+  display: block; width: 100%; border-radius: 4px;
+  background: #071018; min-height: 40px;
+}
+.pp-credit { font-size: 9px; color: #40606d; margin-top: 1px; }
+.pp-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px;
+  margin: 6px 0;
+}
+.pp-kv { display: flex; justify-content: space-between; gap: 6px; font-size: 11px; }
+.pp-kv span { color: var(--c-dim); }
+.pp-kv b { color: var(--c-text); font-weight: 600; font-family: monospace; }
+.pp-airline {
+  display: flex; align-items: center; gap: 8px;
+  margin: 6px 0 2px; font-size: 12px;
+}
+.pp-logo { height: 22px; max-width: 90px; object-fit: contain; }
+
+.spacer { flex: 1; }
+
+button {
+  background: #081420;
+  color: var(--c-dim);
+  border: 1px solid rgba(0, 229, 255, 0.22);
+  border-radius: 4px;
+  padding: 5px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  transition: box-shadow .15s ease, border-color .15s ease, color .15s ease;
+}
+button:hover {
+  border-color: rgba(0, 229, 255, 0.55); color: var(--c-text);
+  box-shadow: 0 0 10px rgba(0, 229, 255, 0.25);
+}
+button.filter.on { color: var(--c-warn); border-color: rgba(255, 170, 0, 0.55); box-shadow: 0 0 8px rgba(255, 170, 0, 0.2); }
+button.filter:not(.on) { opacity: 0.45; }
+#toggle3d { font-weight: 700; color: var(--c-primary); text-shadow: 0 0 6px rgba(0,229,255,.4); }
+
+#map2d, #cesium3d {
+  position: absolute;
+  top: 44px; left: 0; right: 0; bottom: 0;
+}
+.hidden { display: none !important; }
+/* cesium oculto pero CON tamaño: pre-carga tiles en background → el toggle
+   3D es instantáneo en vez de esperar al basemap (fix "globo vacío lento") */
+#cesium3d.warm { display: block !important; visibility: hidden; pointer-events: none; }
+
+#legend {
+  position: fixed;
+  left: 12px; bottom: 30px;
+  background: rgba(10, 15, 26, 0.88);
+  border: 1px solid var(--c-edge);
+  border-radius: 6px;
+  box-shadow: var(--glow);
+  padding: 8px 11px;
+  font-size: 11px;
+  color: var(--c-text);
+  z-index: 50;
+  pointer-events: none;
+  line-height: 1.7;
+}
+#legend .sw {
+  display: inline-block;
+  width: 12px; height: 8px;
+  margin-right: 7px;
+  border-radius: 2px;
+  vertical-align: middle;
+}
+
+#infobox {
+  position: fixed;
+  top: 56px; right: 14px;
+  width: 260px;
+  background: rgba(10, 15, 26, 0.94);
+  border: 1px solid rgba(0, 229, 255, 0.35);
+  border-left: 3px solid var(--c-warn);
+  border-radius: 6px;
+  box-shadow: var(--glow);
+  padding: 10px 12px;
+  font-size: 12px;
+  color: var(--c-text);
+  z-index: 150;
+}
+#infobox .ib-title {
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--c-primary);
+  text-shadow: 0 0 6px rgba(0, 229, 255, 0.45);
+  margin-bottom: 4px;
+}
+#infobox .ib-row { margin: 3px 0; line-height: 1.4; }
+.fl { height: 11px; vertical-align: middle; margin-right: 4px; border-radius: 1px; box-shadow: 0 0 0 1px rgba(0,0,0,0.4); }
+#infobox .ib-x {
+  position: absolute; top: 4px; right: 8px;
+  background: none; border: 0; color: var(--c-dim);
+  font-size: 16px; cursor: pointer;
+}
+#infobox .ib-x:hover { color: var(--c-primary); }
+
+#toasts {
+  position: fixed;
+  bottom: 16px; right: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 200;
+  pointer-events: none;
+  max-height: 40vh;
+  overflow: hidden;
+}
+.toast {
+  background: rgba(10, 15, 26, 0.95);
+  border: 1px solid rgba(255, 0, 64, 0.4);
+  border-left: 3px solid var(--c-bad);
+  box-shadow: 0 0 12px rgba(255, 0, 64, 0.15);
+  padding: 8px 12px;
+  border-radius: 4px;
+  font-size: 12px;
+  max-width: 340px;
+  animation: fadeout 8s forwards;
+}
+@keyframes fadeout {
+  0%, 80% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+.maplibregl-popup-content {
+  background: var(--c-card);
+  color: var(--c-text);
+  border: 1px solid rgba(0, 229, 255, 0.35);
+  border-radius: 6px;
+  box-shadow: var(--glow);
+  font-size: 12px;
+  max-width: 300px;
+}
+.maplibregl-popup-content img {
+  width: 100%;
+  border-radius: 4px;
+  margin-top: 6px;
+}
+.maplibregl-popup-tip { border-top-color: var(--c-card) !important; }
+.popup-title { font-weight: 600; color: var(--c-primary); text-shadow: 0 0 5px rgba(0,229,255,.4); margin-bottom: 4px; }
+.popup-meta { color: var(--c-dim); font-size: 11px; white-space: pre-line; }
+.popup-meta a { color: var(--c-primary); }

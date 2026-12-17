@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"/>
+<title>Ojo de Dios — Telemetría Global</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<link rel="icon" href="data:,"/>
+<link href="/vendor/maplibre/maplibre-gl.css" rel="stylesheet"/>
+<link href="/vendor/cesium/Widgets/widgets.css" rel="stylesheet"/>
+<link rel="stylesheet" href="style.css"/>
+</head>
+<body>
+<div id="topbar">
+  <button id="layers-btn" title="Panel de capas">☰</button>
+  <span class="brand">◉ OJO DE DIOS</span>
+  <span id="stats">conectando…</span>
+  <div class="spacer"></div>
+  <button id="toggle3d" title="Cambiar vista 2D/3D">3D</button>
+</div>
+<aside id="lpanel"></aside>
+<div id="map2d"></div>
+<div id="legend">
+  <div><span class="sw" style="background:#9aa4ad"></span> en tierra / rodaje</div>
+  <div><span class="sw" style="background:#4dd06a"></span> aéreo &lt;2000 m (despegue/aterrizaje)</div>
+  <div><span class="sw" style="background:#ffb020"></span> aéreo civil crucero</div>
+  <div><span class="sw" style="background:#ff4438"></span> aéreo militar</div>
+  <div><span class="sw" style="background:#38a5ff"></span> embarcación civil</div>
+  <div><span class="sw" style="background:#8a97a5"></span> buque naval</div>
+  <div><span class="sw" style="background:#ff8c2a"></span> evento de tráfico</div>
+  <div><span class="sw" style="background:#ff5a5a"></span> sismo</div>
+  <div><span class="sw" style="background:#ff8800"></span> volcán en alerta</div>
+  <div><span class="sw" style="background:#39f5df"></span> noticia OSINT</div>
+  <div><span class="sw" style="background:#a78bfa"></span> satélite (órbita real)</div>
+  <div><span class="sw" style="background:#e04040;border-radius:50%"></span> cámara</div>
+  <div><span class="sw" style="background:#ff3b5c"></span> amenaza (C2 / malware / scanner)</div>
+  <div><span class="sw" style="background:#ff2244"></span> ataque → este host</div>
+</div>
+<div id="cesium3d" class="hidden"></div>
+<div id="infobox" class="hidden"></div>
+<div id="toasts"></div>
+<script src="/vendor/maplibre/maplibre-gl.js"></script>
+<script src="/vendor/deckgl/dist.min.js"></script>
+<script>window.CESIUM_BASE_URL = "/vendor/cesium/";</script>
+<script src="/vendor/cesium/Cesium.js"></script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

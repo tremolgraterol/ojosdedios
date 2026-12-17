@@ -1,0 +1,164 @@
+// state.js — estado compartido y constantes del frontend.
+import { classifyAircraft } from "./icons.js";
+import { SQUAWK_ALERTS } from "./util.js";
+import { pushFix } from "./motion.js";
+
+export const state = {
+  tracks: new Map(),   // id -> GeoJSON feature
+  cameras: new Map(),  // id -> GeoJSON feature
+  trails: new Map(),   // id -> [[lon,lat,alt], ...]
+  wsOk: false,
+  dirtyT: true, dirtyC: true, dirtyTr: true, dirty3D: true,
+  _trAt: 0, _3dAt: 0,
+  cfg: {}, map: null, mapReady: false,
+  viewer: null, is3d: false, selectedTrack: null,
+  feeds: {}, // source -> {fresh_s, count} desde /api/status
+  airports: null, // FeatureCollection estático (openflights)
+  selCard: null, // {popup?, el, id} — ficha abierta que sigue al track
+};
+export const TRAIL_REFRESH_MS = 45000;
+export const visible = { aircraft: true, vessel: true, camera: true, event: true, quake: true, volcano: true, news: true, satellite: true, threat: true, attack: true, airport: true };
+export const ALT_EXAG = 8;
+
+export const KIND_COLOR = {
+  aircraft: "#ffb020", vessel: "#38a5ff", event: "#ff8c2a",
+  quake: "#ff5a5a", volcano: "#ff8800", news: "#39f5df",
+  satellite: "#a78bfa", threat: "#ff3b5c", attack: "#ff2244",
+};
+
+// Exageración vertical por kind: aviones ×8 (visibles a zoom global),
+// satélites ×1 (altitud real — ISS ~420km queda por encima de los aviones),
+// barcos/eventos ×1 (superficie).
+
+export function altExag(kind) { return kind === "aircraft" ? ALT_EXAG : 1; }
+
+export const EMPTY_FC = { type: "FeatureCollection", features: [] };
+
+export const COUNTRY_ISO = {
+  "United States": "US", "United Kingdom": "GB", "Germany": "DE", "France": "FR",
+  "Spain": "ES", "Italy": "IT", "Netherlands": "NL", "Belgium": "BE", "Austria": "AT",
+  "Switzerland": "CH", "Portugal": "PT", "Ireland": "IE", "Poland": "PL", "Sweden": "SE",
+  "Norway": "NO", "Denmark": "DK", "Finland": "FI", "Iceland": "IS", "Greece": "GR",
+  "Turkey": "TR", "Russia": "RU", "Ukraine": "UA", "Romania": "RO", "Bulgaria": "BG",
+  "Hungary": "HU", "Czech Republic": "CZ", "Czechia": "CZ", "Slovakia": "SK", "Croatia": "HR",
+  "Serbia": "RS", "Slovenia": "SI", "Estonia": "EE", "Latvia": "LV", "Lithuania": "LT",
+  "Canada": "CA", "Mexico": "MX", "Brazil": "BR", "Argentina": "AR", "Chile": "CL",
+  "Colombia": "CO", "Peru": "PE", "Venezuela": "VE", "Ecuador": "EC", "Bolivia": "BO",
+  "Paraguay": "PY", "Uruguay": "UY", "Panama": "PA", "Costa Rica": "CR", "Cuba": "CU",
+  "Dominican Republic": "DO", "Puerto Rico": "PR", "Guatemala": "GT", "Bahamas": "BS",
+  "Jamaica": "JM", "Trinidad and Tobago": "TT", "Barbados": "BB", "China": "CN",
+  "Japan": "JP", "South Korea": "KR", "India": "IN", "Indonesia": "ID", "Malaysia": "MY",
+  "Singapore": "SG", "Thailand": "TH", "Vietnam": "VN", "Philippines": "PH", "Taiwan": "TW",
+  "Hong Kong": "HK", "Bangladesh": "BD", "Pakistan": "PK", "Sri Lanka": "LK", "Nepal": "NP",
+  "Saudi Arabia": "SA", "United Arab Emirates": "AE", "Qatar": "QA", "Kuwait": "KW",
+  "Bahrain": "BH", "Oman": "OM", "Iran": "IR", "Iraq": "IQ", "Israel": "IL", "Jordan": "JO",
+  "Lebanon": "LB", "Egypt": "EG", "Morocco": "MA", "Algeria": "DZ", "Tunisia": "TN",
+  "Libya": "LY", "Nigeria": "NG", "Kenya": "KE", "Ethiopia": "ET", "South Africa": "ZA",
+  "Ghana": "GH", "Senegal": "SN", "Cape Verde": "CV", "Australia": "AU", "New Zealand": "NZ",
+  "Fiji": "FJ", "Papua New Guinea": "PG", "Kazakhstan": "KZ", "Uzbekistan": "UZ",
+  "Azerbaijan": "AZ", "Georgia": "GE", "Armenia": "AM", "Moldova": "MD", "Belarus": "BY",
+  "Albania": "AL", "North Macedonia": "MK", "Bosnia and Herzegovina": "BA", "Kosovo": "XK",
+  "Montenegro": "ME", "Malta": "MT", "Cyprus": "CY", "Luxembourg": "LU", "Monaco": "MC",
+  "Andorra": "AD", "Liechtenstein": "LI", "Greenland": "GL", "Bermuda": "BM",
+  "Cayman Islands": "KY", "Aruba": "AW", "Curacao": "CW", "Mauritius": "MU", "Maldives": "MV",
+  // estados de abanderamiento (MID/MMSI)
+  "Panama": "PA", "Liberia": "LR", "Marshall Islands": "MH", "Malta": "MT",
+  "Antigua and Barbuda": "AG", "Saint Vincent and the Grenadines": "VC",
+  "Belize": "BZ", "Barbados": "BB", "Faroe Islands": "FO", "Gibraltar": "GI",
+  "Anguilla": "AI", "Montserrat": "MS", "Turks and Caicos Islands": "TC",
+  "Dominica": "DM", "Grenada": "GD", "Saint Kitts and Nevis": "KN",
+  "North Korea": "KP", "Kyrgyzstan": "KG", "Turkmenistan": "TM", "Palestine": "PS",
+  "Brunei": "BN", "Myanmar": "MM", "Cambodia": "KH", "Cook Islands": "CK",
+  "Kiribati": "KI", "Nauru": "NR", "Niue": "NU", "Northern Mariana Islands": "MP",
+  "Palau": "PW", "Tonga": "TO", "Tuvalu": "TV", "Vanuatu": "VU",
+  "Solomon Islands": "SB", "Samoa": "WS", "Angola": "AO", "Benin": "BJ",
+  "Botswana": "BW", "Burkina Faso": "BF", "Burundi": "BI", "Cameroon": "CM",
+  "Central African Republic": "CF", "Chad": "TD", "Comoros": "KM",
+  "Republic of the Congo": "CG", "DR Congo": "CD", "Djibouti": "DJ",
+  "Equatorial Guinea": "GQ", "Eritrea": "ER", "Eswatini": "SZ", "Gabon": "GA",
+  "Gambia": "GM", "Guinea-Bissau": "GW", "Ivory Coast": "CI", "Lesotho": "LS",
+  "Madagascar": "MG", "Malawi": "MW", "Mali": "ML", "Mauritania": "MR",
+  "Mozambique": "MZ", "Namibia": "NA", "Niger": "NE", "Rwanda": "RW",
+  "Sao Tome and Principe": "ST", "Seychelles": "SC", "Sierra Leone": "SL",
+  "Somalia": "SO", "South Sudan": "SS", "Sudan": "SD", "Tanzania": "TZ",
+  "Togo": "TG", "Uganda": "UG", "Zambia": "ZM", "Zimbabwe": "ZW",
+  "Guyana": "GY", "Suriname": "SR", "Micronesia": "FM", "Laos": "LA",
+  "Mongolia": "MN", "Yemen": "YE", "Bhutan": "BT", "Syria": "SY",
+  "Oman": "OM", "San Marino": "SM", "Montenegro": "ME",
+};
+
+// Precompute: meta -> propiedades PRIMITIVAS.
+// OJO: GeoJSON→tile de MapLibre descarta objetos anidados — p.meta NO llega
+// al feature clickeado. Todo lo usado por estilos/popups va a top-level.
+
+export function enrich(f) {
+  const p = f.properties;
+  const m = p.meta || {};
+  p.iso = m.country ? COUNTRY_ISO[m.country] : "";
+  p.countryName = m.country || "";
+  p.military = !!m.military;
+  p.naval = m.shipType === 35;
+  p.reg = m.reg || "";
+  p.icaoType = m.icaoType || "";
+  p.squawk = m.squawk || "";
+  p.shipName = m.name || "";
+  p.shipDest = m.destination || "";
+  p.shipType = m.shipType || 0;
+  p.imo = m.imo || 0;
+  p.shipDims = m.dimensions || "";
+  p.eta = m.eta || "";
+  p.headline = m.headline || "";
+  p.severity = m.severity || "";
+  p.area = m.area || "";
+  p.emerg = SQUAWK_ALERTS[p.squawk] || "";
+  // capas de eventos globales (usgs/gdelt/volcanoes)
+  p.mag = m.mag || 0;
+  p.place = m.place || "";
+  p.alertLevel = m.alert_level || "";
+  p.depthKm = m.depth_km || 0;
+  p.url = m.url || "";
+  p.domain = m.domain || "";
+  p.synopsis = m.synopsis || "";
+  p.acClass = p.kind === "aircraft"
+    ? classifyAircraft({ icaoType: m.icaoType, category: m.category }) : "";
+  p.norad = m.norad || "";
+  p.altKm = m.alt_km || 0;
+  p.velKms = m.velocity_kms || 0;
+  // ciber defensa: IOCs (feeds) y ataques (hostwatch)
+  p.ip = m.ip || "";
+  p.tiFeed = m.feed || "";
+  p.tiKind = m.tiKind || "";
+  p.malware = m.malware || "";
+  p.port = m.port || 0;
+  p.isp = m.isp || "";
+  p.city = m.city || "";
+  p.hits = m.hits || 0;
+  p.via = m.via || "";
+  p.dstLat = m.dst_lat || 0;
+  p.dstLon = m.dst_lon || 0;
+  // sismos estilo USGS: bandas oficiales + radio ∝ magnitud + flag "reciente"
+  if (p.kind === "quake") {
+    p.mag = m.mag || 0;
+    p.tsunami = !!m.tsunami;
+    p.magColor = p.mag >= 6 ? "#b91c1c" : p.mag >= 4.5 ? "#ef4444"
+      : p.mag >= 3 ? "#eab308" : "#10b981";
+    p.magR = Math.max(p.mag * 2, 5);
+    const tq = Date.parse(p.updated_at) || 0;
+    p.recent = (Date.now() - tq) < 3600000;
+    const dnum = p.depthKm || 0;
+    p.magIntensity = Math.max(p.mag / 6, 0.5) * Math.max(1 - dnum / 300, 0.3);
+  }
+  // dead reckoning: guarda el fix real para extrapolar entre updates
+  p._lon = f.geometry.coordinates[0];
+  p._lat = f.geometry.coordinates[1];
+  p._t = Date.parse(p.updated_at) || Date.now();
+  pushFix(p); // buffer de fixes → interpolación
+  p.label = p.callsign || "";
+  if (!p.label && (p.kind === "threat" || p.kind === "attack")) p.label = p.ip;
+  p.label3d = (p.iso ? p.iso + " " : "") + (p.callsign || "");
+  return f;
+}
+
+// Predice posición actual extrapolando rumbo+velocidad desde el último fix.
+// Los feeds llegan cada 15-45s; sin esto los iconos saltan a pasos largos.
+// Cap a 120s: más allá el error crece demasiado.

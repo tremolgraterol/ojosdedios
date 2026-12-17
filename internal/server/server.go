@@ -1,0 +1,451 @@
+package server
+
+import (
+	"context"
+	"embed"
+	"encoding/json"
+	"io/fs"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/gorilla/websocket"
+
+	"ojo/internal/geo"
+	"ojo/internal/hub"
+	"ojo/internal/ingest/opensky"
+	"ojo/internal/ingest/osint"
+	"ojo/internal/model"
+	"ojo/internal/store"
+)
+
+//go:embed all:web
+var webFS embed.FS
+
+// Config expone al frontend solo los tokens públicos necesarios.
+type Config struct {
+	MapboxToken    string  `json:"mapboxToken"`
+	CesiumIonToken string  `json:"cesiumIonToken"`
+	MapStyleURL    string  `json:"mapStyleUrl"`
+	GeofenceM      float64 `json:"geofenceM"`
+	NinjasKey      string  `json:"-"` // solo backend — nunca al frontend
+	VesselAPIKey   string  `json:"-"` // solo backend — nunca al frontend
+}
+
+type Server struct {
+	st          store.Store
+	h           *hub.Hub
+	cfg         Config
+	searchers   []osint.Searcher
+	routeLookup *opensky.RouteLookup
+	feedAges    func() map[string]int64 // heartbeat por fuente (pipeline)
+	upgrader    websocket.Upgrader
+	mux         *http.ServeMux
+	tracksMu    sync.Mutex
+	tracksCache any
+	tracksAt    time.Time
+}
+
+func New(st store.Store, h *hub.Hub, cfg Config, searchers []osint.Searcher, rl *opensky.RouteLookup,
+	feedAges func() map[string]int64) *Server {
+	s := &Server{
+		st: st, h: h, cfg: cfg, searchers: searchers, routeLookup: rl, feedAges: feedAges,
+		upgrader: websocket.Upgrader{
+			CheckOrigin: func(r *http.Request) bool { return true },
+		},
+		mux: http.NewServeMux(),
+	}
+	s.routes()
+	return s
+}
+
+func (s *Server) Handler() http.Handler { return s.mux }
+
+func (s *Server) routes() {
+	sub, err := fs.Sub(webFS, "web")
+	if err != nil {
+		log.Fatalf("embed web: %v", err)
+	}
+	var root http.FileSystem = http.FS(sub)
+	// OJO_WEB_DIR=path sirve el frontend desde disco (iteración sin rebuild).
+	if dir := os.Getenv("OJO_WEB_DIR"); dir != "" {
+		root = http.Dir(dir)
+		log.Printf("[web] sirviendo frontend desde disco: %s", dir)
+	}
+	s.mux.Handle("/", http.FileServer(root))
+	s.mux.HandleFunc("GET /api/config", s.handleConfig)
+	s.mux.HandleFunc("GET /api/tracks", s.handleTracks)
+	s.mux.HandleFunc("GET /api/tracks/{id}/history", s.handleHistory)
+	s.mux.HandleFunc("GET /api/aircraft/{icao}/route", s.handleRoute)
+	s.mux.HandleFunc("GET /api/trails", s.handleTrails)
+	s.mux.HandleFunc("GET /api/cameras", s.handleCameras)
+	s.mux.HandleFunc("GET /api/osint/cameras", s.handleOSINTCameras)
+	s.mux.HandleFunc("GET /api/photo", s.handlePhoto)
+	s.mux.HandleFunc("GET /api/airports", s.handleAirports)
+	s.mux.HandleFunc("GET /api/vessel/{id}", s.handleVesselAPI)
+	s.mux.HandleFunc("GET /api/vessel/{id}/{sub}", s.handleVesselAPI)
+	s.mux.HandleFunc("GET /api/ninjas/{what}", s.handleNinjas)
+	s.mux.HandleFunc("GET /api/ninjas/logo", s.handleLogo)
+	s.mux.HandleFunc("GET /api/status", s.handleStatus)
+	s.mux.HandleFunc("/ws", s.handleWS)
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
+	cfg := s.cfg
+	// Expuesto por port-forward: los tokens son crédito real (Mapbox/Cesium
+	// billing) — solo los recibe un cliente en loopback. Público usa los
+	// basemaps/ion gratuitos de respaldo.
+	if !isLoopback(r) {
+		cfg.MapboxToken = ""
+		cfg.CesiumIonToken = ""
+	}
+	writeJSON(w, 200, cfg)
+}
+
+// isLoopback: true si el peer es localhost (127.x, ::1) — detecta port-forward
+// de router (que conserva la IP pública del visitante como peer).
+func isLoopback(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func (s *Server) handleTracks(w http.ResponseWriter, r *http.Request) {
+	// cache 3s: serializar ~30k features por request es el costo #1 del API.
+	// Solo sin query — max_age_s cambia el resultado.
+	if r.URL.RawQuery == "" {
+		s.tracksMu.Lock()
+		if s.tracksCache != nil && time.Since(s.tracksAt) < 3*time.Second {
+			out := s.tracksCache
+			s.tracksMu.Unlock()
+			writeJSON(w, 200, out)
+			return
+		}
+		s.tracksMu.Unlock()
+	}
+	ctx := r.Context()
+	tracks, err := s.st.Tracks(ctx)
+	if err != nil {
+		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		return
+	}
+	maxAge := int64(0) // segundos; 0 = sin filtro
+	if v := r.URL.Query().Get("max_age_s"); v != "" {
+		maxAge, _ = strconv.ParseInt(v, 10, 64)
+	}
+	cutoff := time.Now().Add(-time.Duration(maxAge) * time.Second)
+	feats := make([]map[string]any, 0, len(tracks))
+	for _, t := range tracks {
+		if maxAge > 0 && t.UpdatedAt.Before(cutoff) {
+			continue
+		}
+		feats = append(feats, t.GeoJSON())
+	}
+	fc := model.FeatureCollection(feats)
+	if r.URL.RawQuery == "" {
+		s.tracksMu.Lock()
+		s.tracksCache = fc
+		s.tracksAt = time.Now()
+		s.tracksMu.Unlock()
+	}
+	writeJSON(w, 200, fc)
+}
+
+func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	pts, err := s.st.History(r.Context(), id, limit)
+	if err != nil {
+		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		return
+	}
+	// filtrar saltos imposibles — un fix corrupto (AIS/ADS-B decoding) dibuja
+	// una línea recta imposible. Vessel: max ~60km entre puntos (~35kn sostenido);
+	// aircraft: max ~800km (trayectoria con gaps puede saltar lejos).
+	maxM := 800e3
+	if strings.HasPrefix(id, "ais:") {
+		maxM = 60e3
+	}
+	coords := make([][]float64, 0, len(pts))
+	var prevLat, prevLon float64
+	have := false
+	for _, p := range pts {
+		if have && geo.HaversineM(prevLat, prevLon, p.Lat, p.Lon) > maxM {
+			continue // punto corrupto — no rompe la línea de las siguientes buenas
+		}
+		coords = append(coords, []float64{p.Lon, p.Lat, p.AltM})
+		prevLat, prevLon = p.Lat, p.Lon
+		have = true
+	}
+	writeJSON(w, 200, map[string]any{
+		"type": "Feature",
+		"geometry": map[string]any{
+			"type":        "LineString",
+			"coordinates": coords,
+		},
+		"properties": map[string]any{"id": id, "points": len(coords)},
+	})
+}
+
+// handleRoute resuelve origen→destino de un vuelo por ICAO24 vía OpenSky.
+func (s *Server) handleRoute(w http.ResponseWriter, r *http.Request) {
+	if s.routeLookup == nil {
+		writeJSON(w, 404, map[string]string{"error": "lookup no disponible"})
+		return
+	}
+	icao := strings.TrimPrefix(r.PathValue("icao"), "icao:")
+	out, found, err := s.routeLookup.Route(r.Context(), icao)
+	if err != nil || !found {
+		// 204: upstream OpenSky rate-limita/falla seguido; un 502/404 pinta
+		// error rojo en la consola del navegador aunque el frontend lo ignora.
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	writeJSON(w, 200, out)
+}
+
+// trailJumpMax: salto máximo legítimo entre puntos consecutivos de rastro.
+// Superado = fix corrupto (decoding ADS-B/AIS), no un vuelo real —
+// evita las líneas horizontales intercontinentales.
+func trailJumpMax(id string) float64 {
+	switch {
+	case strings.HasPrefix(id, "ais:"):
+		return 60e3 // ~35kn sostenido entre puntos
+	case strings.HasPrefix(id, "sat:"):
+		return 900e3 // LEO a 7.5km/s con puntos espaciados
+	default:
+		return 300e3 // aeronave: cubre gaps de cobertura ~20min a 900km/h
+	}
+}
+
+// handleTrails devuelve los rastros recientes de todos los tracks como
+// FeatureCollection de LineStrings — el seed de rutas del mapa.
+func (s *Server) handleTrails(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	maxAgeM, _ := strconv.Atoi(q.Get("max_age_m"))
+	if maxAgeM <= 0 {
+		maxAgeM = 60
+	}
+	perTrack, _ := strconv.Atoi(q.Get("per_track"))
+	if perTrack <= 0 {
+		perTrack = 80
+	}
+	trails, err := s.st.Trails(r.Context(), time.Duration(maxAgeM)*time.Minute, perTrack)
+	if err != nil {
+		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		return
+	}
+	// kinds=aircraft,vessel,satellite → filtra por prefijo de ID. Evita
+	// serializar rastros que el frontend no dibuja (respuesta más chica).
+	kindPrefix := map[string][]string{
+		"aircraft":  {"icao:", "mil:"},
+		"vessel":    {"ais:"},
+		"satellite": {"sat:"},
+	}
+	want := map[string][]string{}
+	if kv := q.Get("kinds"); kv != "" {
+		for _, k := range strings.Split(kv, ",") {
+			if pfx, ok := kindPrefix[strings.TrimSpace(k)]; ok {
+				want[k] = pfx
+			}
+		}
+	}
+	feats := make([]map[string]any, 0, len(trails))
+	for id, pts := range trails {
+		if len(want) > 0 {
+			ok := false
+			for _, pfxs := range want {
+				for _, pfx := range pfxs {
+					if strings.HasPrefix(id, pfx) {
+						ok = true
+						break
+					}
+				}
+			}
+			if !ok {
+				continue
+			}
+		}
+		// MultiLineString: parte el rastro en cada salto >maxM — un fix
+		// corrupto o gap de cobertura corta el segmento en vez de dibujar
+		// una línea recta falsa entre continentes.
+		maxM := trailJumpMax(id)
+		segs := [][][]float64{{}}
+		var prevLat, prevLon float64
+		have := false
+		for _, p := range pts {
+			if have && geo.HaversineM(prevLat, prevLon, p.Lat, p.Lon) > maxM {
+				segs = append(segs, [][]float64{}) // nuevo segmento — el gap no se une
+			}
+			segs[len(segs)-1] = append(segs[len(segs)-1], []float64{p.Lon, p.Lat, p.AltM})
+			prevLat, prevLon = p.Lat, p.Lon
+			have = true
+		}
+		feats = append(feats, map[string]any{
+			"type": "Feature",
+			"geometry": map[string]any{
+				"type": "MultiLineString", "coordinates": segs},
+			"properties": map[string]any{"id": id, "points": len(pts)},
+		})
+	}
+	writeJSON(w, 200, model.FeatureCollection(feats))
+}
+
+func (s *Server) handleCameras(w http.ResponseWriter, r *http.Request) {
+	cams, err := s.st.Cameras(r.Context())
+	if err != nil {
+		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		return
+	}
+	feats := make([]map[string]any, 0, len(cams))
+	for _, c := range cams {
+		feats = append(feats, c.GeoJSON())
+	}
+	writeJSON(w, 200, model.FeatureCollection(feats))
+}
+
+func (s *Server) handleOSINTCameras(w http.ResponseWriter, r *http.Request) {
+	// Cada llamada dispara consultas Shodan/Censys (créditos de pago):
+	// solo desde loopback — público no puede quemar la cuota del operador.
+	if !isLoopback(r) {
+		writeJSON(w, 403, map[string]string{"error": "OSINT solo disponible localmente"})
+		return
+	}
+	q := r.URL.Query()
+	lat, err1 := strconv.ParseFloat(q.Get("lat"), 64)
+	lon, err2 := strconv.ParseFloat(q.Get("lon"), 64)
+	radiusKm, _ := strconv.ParseFloat(q.Get("radius_km"), 64)
+	if err1 != nil || err2 != nil {
+		writeJSON(w, 400, map[string]string{"error": "parámetros lat y lon requeridos"})
+		return
+	}
+	if len(s.searchers) == 0 {
+		writeJSON(w, 503, map[string]string{"error": "sin buscadores OSINT configurados (SHODAN_API_KEY / CENSYS_*)"})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	defer cancel()
+	var all []*model.Camera
+	var errs []string
+	for _, sch := range s.searchers {
+		cams, err := sch.CamerasNear(ctx, lat, lon, radiusKm)
+		if err != nil {
+			errs = append(errs, err.Error())
+			continue
+		}
+		all = append(all, cams...)
+	}
+	feats := make([]map[string]any, 0, len(all))
+	for _, c := range all {
+		feats = append(feats, c.GeoJSON())
+	}
+	resp := model.FeatureCollection(feats)
+	if len(errs) > 0 {
+		resp["errors"] = errs
+	}
+	writeJSON(w, 200, resp)
+}
+
+func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
+	out := map[string]any{
+		"store":       s.st.Name(),
+		"subscribers": s.h.Subscribers(),
+		"searchers":   len(s.searchers),
+		"time":        time.Now().UTC(),
+	}
+	// heartbeat por fuente (pipeline) + conteos por kind del store —
+	// honesto: fresh_s = segundos desde la última entrega del conector.
+	if s.feedAges != nil {
+		feeds := map[string]map[string]any{}
+		for src, age := range s.feedAges() {
+			feeds[src] = map[string]any{"fresh_s": age}
+		}
+		if tracks, err := s.st.Tracks(r.Context()); err == nil {
+			for _, t := range tracks {
+				f := feeds[t.Source]
+				if f == nil {
+					f = map[string]any{"fresh_s": int64(-1), "count": 0}
+					feeds[t.Source] = f
+				}
+				if f["count"] == nil {
+					f["count"] = 0
+				}
+				f["count"] = f["count"].(int) + 1
+			}
+		}
+		out["feeds"] = feeds
+	}
+	writeJSON(w, 200, out)
+}
+
+func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
+	conn, err := s.upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+
+	// Snapshot inicial con estado actual.
+	if tracks, err := s.st.Tracks(r.Context()); err == nil {
+		feats := make([]map[string]any, 0, len(tracks))
+		for _, t := range tracks {
+			feats = append(feats, t.GeoJSON())
+		}
+		_ = conn.WriteJSON(model.Event{
+			Type: "snapshot",
+			Data: map[string]any{"tracks": model.FeatureCollection(feats)},
+		})
+	}
+	if cams, err := s.st.Cameras(r.Context()); err == nil {
+		feats := make([]map[string]any, 0, len(cams))
+		for _, c := range cams {
+			feats = append(feats, c.GeoJSON())
+		}
+		_ = conn.WriteJSON(model.Event{
+			Type: "cameras",
+			Data: model.FeatureCollection(feats),
+		})
+	}
+
+	ch, unsub := s.h.Subscribe()
+	defer unsub()
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			if _, _, err := conn.ReadMessage(); err != nil {
+				return
+			}
+		}
+	}()
+
+	for {
+		select {
+		case <-done:
+			return
+		case ev, ok := <-ch:
+			if !ok {
+				return
+			}
+			conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+			if err := conn.WriteJSON(ev); err != nil {
+				return
+			}
+		}
+	}
+}

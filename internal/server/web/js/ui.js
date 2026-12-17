@@ -1,0 +1,143 @@
+// ui.js — panel de capas (estilo GEV), stats, toggle 3D.
+import { state, visible, KIND_COLOR } from "./state.js";
+import { toast } from "./util.js";
+import { render2D } from "./map2d.js";
+import { init3D } from "./view3d.js";
+
+/* ---------- panel de capas ----------
+   Patrón de gods-eye-view: rail lateral con grupos; cada fila lleva
+   dot de color + nombre + contador vivo + chip de frescura del feed. */
+
+const LAYER_GROUPS = [
+  { label: "MOVIMIENTO", rows: [
+    { k: "aircraft",  icon: "✈", name: "aéreo",      feeds: ["adsb", "opensky", "adsb_mil", "dump1090"] },
+    { k: "vessel",    icon: "⚓", name: "marítimo",   feeds: ["ais"] },
+    { k: "satellite", icon: "◉", name: "satélites",  feeds: ["celestrak"] },
+    { k: "airport",   icon: "⬟", name: "aeropuertos", feeds: [] }, // dataset estático
+  ]},
+  { label: "VIGILANCIA", rows: [
+    { k: "camera",    icon: "▣", name: "cámaras",    feeds: ["cam:windy", "cam:nycdot", "cam:ibi511", "cam:cctv"] },
+  ]},
+  { label: "EVENTOS", rows: [
+    { k: "quake",     icon: "◉", name: "sismos",     feeds: ["usgs"] },
+    { k: "volcano",   icon: "▲", name: "volcanes",   feeds: ["volcanoes"] },
+    { k: "news",      icon: "◈", name: "noticias",   feeds: ["eonet"] },
+    { k: "event",     icon: "⚠", name: "tráfico",    feeds: ["sfbay511"] },
+  ]},
+  { label: "CIBER DEFENSA", rows: [
+    { k: "threat",    icon: "◆", name: "amenazas",   feeds: ["threatintel"] },
+    { k: "attack",    icon: "⚔", name: "ataques",    feeds: ["hostwatch"] },
+  ]},
+];
+
+const rowEls = new Map(); // kind -> {row, count, chip}
+
+function buildPanel() {
+  const el = document.getElementById("lpanel");
+  if (!el) return;
+  let html = `<div class="lp-head">CAPAS</div>`;
+  for (const g of LAYER_GROUPS) {
+    html += `<div class="lp-group">${g.label}</div>`;
+    for (const r of g.rows) {
+      const c = r.k === "camera" ? "#e04040" : (KIND_COLOR[r.k] || "#8fa");
+      html += `<div class="lrow${visible[r.k] ? " on" : ""}" data-k="${r.k}">
+        <span class="lr-dot" style="background:${c}"></span>
+        <span class="lr-ico">${r.icon}</span>
+        <span class="lr-name">${r.name}</span>
+        <span class="lr-count" data-count>·</span>
+        <span class="lr-chip" data-chip></span>
+      </div>`;
+    }
+  }
+  el.innerHTML = html;
+  el.querySelectorAll(".lrow").forEach(row => {
+    const k = row.dataset.k;
+    rowEls.set(k, {
+      row,
+      count: row.querySelector("[data-count]"),
+      chip: row.querySelector("[data-chip]"),
+    });
+    row.addEventListener("click", () => {
+      visible[k] = !visible[k];
+      row.classList.toggle("on", visible[k]);
+      state.dirtyT = state.dirtyC = state.dirtyTr = state.dirty3D = true;
+      render2D();
+    });
+  });
+}
+
+// contadores por kind desde state (tracks); cámaras van aparte
+function updatePanelCounts() {
+  if (!rowEls.size) return;
+  const n = {};
+  for (const f of state.tracks.values()) n[f.properties.kind] = (n[f.properties.kind] || 0) + 1;
+  n.camera = state.cameras.size;
+  n.airport = state.airports ? state.airports.features.length : 0;
+  for (const [k, r] of rowEls) {
+    const c = n[k] || 0;
+    r.count.textContent = c ? c.toLocaleString() : "0";
+  }
+}
+
+// chip de frescura por fila: la fuente MÁS VIVA del grupo manda
+function updatePanelFeeds(feeds) {
+  if (!rowEls.size) return;
+  for (const g of LAYER_GROUPS) for (const r of g.rows) {
+    const el = rowEls.get(r.k);
+    if (!el) continue;
+    if (!r.feeds.length) { // dataset estático — sin frescura
+      el.chip.className = "lr-chip"; el.chip.textContent = "static";
+      continue;
+    }
+    let best = -1;
+    for (const src of r.feeds) {
+      const f = feeds[src];
+      if (f && f.fresh_s >= 0 && (best < 0 || f.fresh_s < best)) best = f.fresh_s;
+    }
+    const cls = best < 0 ? "stale" : best < 90 ? "on" : best < 600 ? "warm" : "stale";
+    el.chip.className = "lr-chip " + cls;
+    el.chip.textContent = best < 0 ? "—" : best < 90 ? "ON" : best < 3600 ? `${Math.round(best / 60)}m` : `${Math.round(best / 3600)}h`;
+  }
+}
+
+function updateStats() {
+  const el = document.getElementById("stats");
+  const n = { aircraft: 0, vessel: 0 };
+  for (const f of state.tracks.values()) n[f.properties.kind] = (n[f.properties.kind] || 0) + 1;
+  el.textContent =
+    `${state.wsOk ? "●" : "○"} ${n.aircraft || 0} aéreo · ${n.vessel || 0} marítimo · ` +
+    `${n.threat || 0} amenazas · ${n.attack || 0} ataques · ${state.cameras.size} cámaras`;
+  updatePanelCounts();
+}
+
+// frescura real por fuente → chips del panel (heartbeat del pipeline)
+async function updateFeeds() {
+  try {
+    const st = await fetch("/api/status").then(r => r.json());
+    state.feeds = st.feeds || {};
+    updatePanelFeeds(state.feeds);
+  } catch { /* status caído — siguiente ciclo reintenta */ }
+}
+
+function initUI() {
+  buildPanel();
+  const lp = document.getElementById("lpanel");
+  const lb = document.getElementById("layers-btn");
+  if (lb && lp) lb.addEventListener("click", () => lp.classList.toggle("closed"));
+
+  document.getElementById("toggle3d").addEventListener("click", () => {
+    if (typeof Cesium === "undefined") {
+      toast("Cesium no cargó — revisa la conexión a cdn.jsdelivr.net");
+      return;
+    }
+    state.is3d = !state.is3d;
+    const c3 = document.getElementById("cesium3d");
+    c3.classList.remove("warm"); // ya caliente → alterna hidden normal
+    document.getElementById("map2d").classList.toggle("hidden", state.is3d);
+    c3.classList.toggle("hidden", !state.is3d);
+    document.getElementById("toggle3d").textContent = state.is3d ? "2D" : "3D";
+    if (state.is3d && !state.viewer) init3D().catch(e => console.error("cesium init", e));
+  });
+}
+
+export { updateStats, initUI, updateFeeds };
