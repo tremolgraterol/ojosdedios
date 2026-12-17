@@ -55,6 +55,10 @@ html, body {
 #lpanel {
   position: fixed; top: 52px; left: 10px; z-index: 7;
   width: 208px;
+  /* reserva ~300px inferiores para #legend — el panel nunca la invade */
+  max-height: calc(100dvh - 52px - 304px);
+  overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: rgba(0,229,255,.25) transparent;
   background: rgba(10, 15, 26, 0.92); border: 1px solid var(--c-edge); border-radius: 8px;
   box-shadow: var(--glow);
   backdrop-filter: blur(6px);
@@ -164,6 +168,18 @@ button.filter:not(.on) { opacity: 0.45; }
   margin-right: 7px;
   border-radius: 2px;
   vertical-align: middle;
+}
+
+/* monitores bajos: leyenda compacta a 2 columnas (~mitad de alto)
+   y el panel cede otro tramo para no tocarla */
+@media (max-height: 720px) {
+  #legend {
+    columns: 2; column-gap: 14px;
+    font-size: 10px; line-height: 1.45;
+    max-width: 340px;
+    bottom: 12px;
+  }
+  #lpanel { max-height: calc(100dvh - 52px - 210px); }
 }
 
 #infobox {
