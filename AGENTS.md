@@ -43,6 +43,11 @@ los paths aceptan placeholders `{lat} {lon} {r}`).
 `GET /api/tracks` GeoJSON · `/api/cameras` · `/api/tracks/{id}/history` ·
 `/api/osint/cameras?lat&lon&radius_km` · `/api/config` · `/api/status` · `WS /ws`
 
+Auth premium (`OJO_USERS`): `POST /api/login` · `POST /api/logout` ·
+`GET /api/session` — cookie HMAC `ojo_sess` (12h). Endpoints gated usan
+`auth.requireAuth` (ej. `/api/replay`). Público = visor; autenticado =
+filtros avanzados + histórico + METEO.
+
 Eventos WS: `snapshot`, `track`, `track-remove`, `cameras`, `geofence`.
 
 ## Notas

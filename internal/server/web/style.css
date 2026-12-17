@@ -139,6 +139,23 @@ button.filter.on { color: var(--c-warn); border-color: rgba(255, 170, 0, 0.55); 
 button.filter:not(.on) { opacity: 0.45; }
 #toggle3d { font-weight: 700; color: var(--c-primary); text-shadow: 0 0 6px rgba(0,229,255,.4); }
 
+/* auth: botón ◈ en topbar + mini-form desplegable */
+#auth-btn { font-weight: 700; min-width: 34px; }
+#auth-btn.authed { color: var(--c-ok); border-color: rgba(0,255,136,.45); }
+#authbox {
+  position: fixed; top: 50px; right: 14px; z-index: 160;
+  display: flex; flex-direction: column; gap: 7px;
+  width: 190px; padding: 10px;
+  background: rgba(10, 15, 26, 0.95); border: 1px solid var(--c-edge);
+  border-radius: 6px; box-shadow: var(--glow);
+}
+#authbox input {
+  background: #071018; border: 1px solid rgba(0,229,255,.2); border-radius: 4px;
+  color: var(--c-text); font-size: 12px; padding: 6px 8px; outline: none;
+}
+#authbox input:focus { border-color: rgba(0,229,255,.55); }
+#auth-msg { font-size: 10px; color: var(--c-bad); min-height: 12px; }
+
 #map2d, #cesium3d {
   position: absolute;
   top: 44px; left: 0; right: 0; bottom: 0;

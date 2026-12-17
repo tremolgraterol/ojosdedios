@@ -44,6 +44,7 @@ type Server struct {
 	searchers   []osint.Searcher
 	routeLookup *opensky.RouteLookup
 	feedAges    func() map[string]int64 // heartbeat por fuente (pipeline)
+	auth        *Auth
 	upgrader    websocket.Upgrader
 	mux         *http.ServeMux
 	tracksMu    sync.Mutex
@@ -52,9 +53,9 @@ type Server struct {
 }
 
 func New(st store.Store, h *hub.Hub, cfg Config, searchers []osint.Searcher, rl *opensky.RouteLookup,
-	feedAges func() map[string]int64) *Server {
+	feedAges func() map[string]int64, auth *Auth) *Server {
 	s := &Server{
-		st: st, h: h, cfg: cfg, searchers: searchers, routeLookup: rl, feedAges: feedAges,
+		st: st, h: h, cfg: cfg, searchers: searchers, routeLookup: rl, feedAges: feedAges, auth: auth,
 		upgrader: websocket.Upgrader{
 			CheckOrigin: func(r *http.Request) bool { return true },
 		},
@@ -65,6 +66,11 @@ func New(st store.Store, h *hub.Hub, cfg Config, searchers []osint.Searcher, rl 
 }
 
 func (s *Server) Handler() http.Handler { return s.mux }
+
+// Delegación auth (nil-safe: los métodos de *Auth toleran receptor nil).
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request)   { s.auth.handleLogin(w, r) }
+func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request)  { s.auth.handleLogout(w, r) }
+func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) { s.auth.handleSession(w, r) }
 
 func (s *Server) routes() {
 	sub, err := fs.Sub(webFS, "web")
@@ -92,6 +98,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/ninjas/{what}", s.handleNinjas)
 	s.mux.HandleFunc("GET /api/ninjas/logo", s.handleLogo)
 	s.mux.HandleFunc("GET /api/status", s.handleStatus)
+	s.mux.HandleFunc("POST /api/login", s.handleLogin)
+	s.mux.HandleFunc("POST /api/logout", s.handleLogout)
+	s.mux.HandleFunc("GET /api/session", s.handleSession)
 	s.mux.HandleFunc("/ws", s.handleWS)
 }
 

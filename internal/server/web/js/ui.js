@@ -119,8 +119,69 @@ async function updateFeeds() {
   } catch { /* status caído — siguiente ciclo reintenta */ }
 }
 
+/* ---------- auth: sesión premium ----------
+   El visor es público; filtros/histórico/METEO requieren login.
+   /api/session decide: enabled=false (sin OJO_USERS) → botón oculto. */
+
+function setAuthed(user) {
+  state.authed = !!user;
+  state.authUser = user || "";
+  const btn = document.getElementById("auth-btn");
+  if (!btn) return;
+  btn.classList.toggle("authed", state.authed);
+  btn.textContent = state.authed ? `◈ ${state.authUser}` : "◈";
+  btn.title = state.authed ? `Salir (${state.authUser})` : "Acceso a funciones premium";
+  // las features gated escuchan este evento para mostrarse/ocultarse
+  window.dispatchEvent(new CustomEvent("ojo:auth", { detail: { authed: state.authed } }));
+}
+
+async function initAuth() {
+  const btn = document.getElementById("auth-btn");
+  if (!btn) return;
+  let sess = { enabled: false, authed: false, user: "" };
+  try { sess = await fetch("/api/session").then(r => r.json()); } catch {}
+  state.authEnabled = !!sess.enabled;
+  if (!state.authEnabled) return; // sin OJO_USERS → feature no existe
+  btn.classList.remove("hidden");
+  if (sess.authed) setAuthed(sess.user);
+
+  const box = document.getElementById("authbox");
+  const msg = document.getElementById("auth-msg");
+  btn.addEventListener("click", async () => {
+    if (state.authed) {
+      await fetch("/api/logout", { method: "POST" }).catch(() => {});
+      box.classList.add("hidden");
+      setAuthed("");
+      return;
+    }
+    box.classList.toggle("hidden");
+  });
+  document.getElementById("auth-go").addEventListener("click", async () => {
+    msg.textContent = "";
+    const user = document.getElementById("auth-user").value.trim();
+    const pass = document.getElementById("auth-pass").value;
+    try {
+      const r = await fetch("/api/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user, pass }),
+      });
+      if (r.ok) {
+        box.classList.add("hidden");
+        document.getElementById("auth-pass").value = "";
+        setAuthed(user);
+      } else if (r.status === 429) {
+        msg.textContent = "demasiados intentos — espera un minuto";
+      } else {
+        msg.textContent = "credenciales inválidas";
+      }
+    } catch { msg.textContent = "sin conexión"; }
+  });
+}
+
 function initUI() {
   buildPanel();
+  initAuth();
   const lp = document.getElementById("lpanel");
   const lb = document.getElementById("layers-btn");
   if (lb && lp) lb.addEventListener("click", () => lp.classList.toggle("closed"));

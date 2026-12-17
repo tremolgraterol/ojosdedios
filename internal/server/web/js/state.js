@@ -13,6 +13,7 @@ export const state = {
   cfg: {}, map: null, mapReady: false,
   viewer: null, is3d: false, selectedTrack: null,
   feeds: {}, // source -> {fresh_s, count} desde /api/status
+  authed: false, authEnabled: false, authUser: "", // sesión premium (auth.go)
   airports: null, // FeatureCollection estático (openflights)
   selCard: null, // {popup?, el, id} — ficha abierta que sigue al track
 };
