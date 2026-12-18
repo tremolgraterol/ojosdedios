@@ -143,6 +143,9 @@ body { display: flex; flex-direction: column; }
 #lpanel .fcty input { text-transform: uppercase; }
 #lpanel .fcty input:focus, #lpanel .fsearch input:focus { border-color: rgba(255,170,0,.5); }
 #lpanel .fsearch { padding-bottom: 6px; border-bottom: 1px solid rgba(0,229,255,.08); }
+#lpanel .fsearch.on, #lpanel .fcty.on { outline: 1px solid rgba(255, 170, 0, 0.35); }
+#lpanel .fsearch .fclear { display: none; }
+#lpanel .fsearch.on .fclear { display: block; color: var(--c-warn); cursor: pointer; }
 
 /* resultados de la búsqueda OBJETIVO — fila clickeable → vuela + ficha */
 #lpanel .fhit {

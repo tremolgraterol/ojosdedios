@@ -148,9 +148,10 @@ function buildPanel() {
   // grupos premium — solo usuarios autenticados
   if (state.authed) {
     html += `<div class="lp-group${propFilter.active ? " fp-on" : ""}" id="fp-group">FILTROS <i data-lucide="lock"></i></div>
-      <div class="lrow fsearch">
+      <div class="lrow fsearch${propFilter.q ? " on" : ""}">
         <i class="lr-ico" data-lucide="search"></i>
         <input id="f-q" placeholder="nombre · icao · mmsi · tipo · país" value="${esc(propFilter.q)}"/>
+        <i class="lr-ico fclear" id="f-clear" data-lucide="x" title="limpiar búsqueda"></i>
       </div>
       <div id="f-hits"></div>`;
     for (const r of FILTER_ROWS) {
@@ -166,7 +167,7 @@ function buildPanel() {
         <span class="lr-name">DEFENSA-NAVAL</span>
         <span class="lr-count" data-fcount="preset"></span>
       </div>
-      <div class="lrow fcty">
+      <div class="lrow fcty${propFilter.country ? " on" : ""}">
         <i class="lr-ico" data-lucide="flag"></i>
         <input id="f-country" maxlength="2" placeholder="país ISO" value="${propFilter.country}"/>
       </div>
@@ -214,16 +215,31 @@ function buildPanel() {
   const fcty = el.querySelector("#f-country");
   if (fcty) fcty.addEventListener("input", () => {
     propFilter.country = fcty.value.trim().toUpperCase();
+    fcty.closest(".fcty").classList.toggle("on", !!propFilter.country);
     applyFilterChange();
   });
-  // búsqueda tipada: filtra el mapa + lista resultados clickeables
+  // búsqueda tipada: ES un filtro — filtra el mapa + lista resultados clickeables.
+  // La fila se ilumina (.on) mientras haya texto; × lo limpia.
   const fq = el.querySelector("#f-q");
   const fhits = el.querySelector("#f-hits");
-  if (fq) fq.addEventListener("input", () => {
-    propFilter.q = fq.value.trim().toLowerCase();
-    applyFilterChange();
-    renderSearchHits(fhits);
-  });
+  if (fq) {
+    const srow = fq.closest(".fsearch");
+    fq.addEventListener("input", () => {
+      propFilter.q = fq.value.trim().toLowerCase();
+      srow.classList.toggle("on", !!propFilter.q);
+      applyFilterChange();
+      renderSearchHits(fhits);
+    });
+    // createIcons() re-reemplaza el <svg> del × en cada render → el click se
+    // delega en la fila (nodo estable) en vez de colgar del icono efímero
+    srow.addEventListener("click", (e) => {
+      if (!e.target.closest("#f-clear")) return;
+      fq.value = ""; propFilter.q = "";
+      srow.classList.remove("on");
+      applyFilterChange();
+      renderSearchHits(fhits);
+    });
+  }
   // capa meteo: toggle → fetch perezoso de la grilla del viewport
   const mrow = el.querySelector("[data-meteo]");
   if (mrow) mrow.addEventListener("click", () => {
