@@ -139,7 +139,7 @@ export function enrich(f) {
   const m = p.meta || {};
   p.iso = m.country ? COUNTRY_ISO[m.country] : "";
   p.countryName = m.country || "";
-  p.military = !!m.military;
+  p.military = !!m.military || m.shipType === 35; // feed mil + buques de guerra AIS
   p.naval = m.shipType === 35 || m.shipType === 55; // AIS 35 militar · 55 guardacostas
   p.reg = m.reg || "";
   p.icaoType = m.icaoType || "";

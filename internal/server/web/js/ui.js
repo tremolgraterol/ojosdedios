@@ -52,6 +52,7 @@ function applyFilterChange() {
   refreshFilterActive();
   state.dirtyT = state.dirtyTr = state.dirty3D = true;
   render2D();
+  renderFilterMatches();
 }
 
 /* ---------- búsqueda tipada → lista de resultados ----------
@@ -62,23 +63,16 @@ const KIND_BADGE = { aircraft: "plane", vessel: "ship", satellite: "satellite",
   quake: "activity", volcano: "mountain", news: "newspaper",
   event: "triangle-alert", threat: "bug", attack: "swords" };
 
-function renderSearchHits(box) {
-  const q = propFilter.q;
-  if (q.length < 2) { box.innerHTML = ""; return; }
-  let html = "", n = 0;
-  for (const f of state.tracks.values()) {
-    const p = f.properties;
-    if (!(p._search || "").includes(q)) continue;
-    const name = p.callsign || p.shipName || p.ip || p.headline || p.id;
-    html += `<div class="fhit" data-id="${esc(p.id)}" title="${esc(p.id)}">
-      <i data-lucide="${KIND_BADGE[p.kind] || "locate-fixed"}"></i>
-      <span class="fh-name">${esc(name)}</span>
-      ${p.countryName ? `<span class="fh-cty">${flagImg(p)}${esc(p.iso)}</span>` : ""}
-    </div>`;
-    if (++n >= 8) break;
-  }
-  box.innerHTML = n ? html
-    : `<div class="fhit fh-none">sin coincidencias</div>`;
+function hitRow(p, icon) {
+  const name = p.callsign || p.shipName || p.ip || p.headline || p.id;
+  return `<div class="fhit" data-id="${esc(p.id)}" title="${esc(p.id)}">
+    <i data-lucide="${icon || KIND_BADGE[p.kind] || "locate-fixed"}"></i>
+    <span class="fh-name">${esc(name)}</span>
+    ${p.countryName ? `<span class="fh-cty">${flagImg(p)}${esc(p.iso)}</span>` : ""}
+  </div>`;
+}
+
+function wireHits(box) {
   window.lucide?.createIcons?.();
   box.querySelectorAll(".fhit[data-id]").forEach(el =>
     el.addEventListener("click", () => {
@@ -87,11 +81,50 @@ function renderSearchHits(box) {
       const p = f.properties;
       if (state.view === "analytics") setView("map"); // volver al mapa para verlo
       if (!state.is3d && state.map) {
-        state.map.flyTo({ center: [p._lon, p._lat], zoom: Math.max(state.map.getZoom(), 8), duration: 1200 });
+        state.map.flyTo({ center: [p._lon, p._lat], zoom: Math.max(state.map.getZoom(), 6), duration: 1200 });
       }
       state.selectedTrack = p.id;
       selectInDock(trackPopupHTML(p), p);
     }));
+}
+
+function renderSearchHits(box) {
+  const q = propFilter.q;
+  if (q.length < 2) { box.innerHTML = ""; return; }
+  let html = "", n = 0;
+  for (const f of state.tracks.values()) {
+    const p = f.properties;
+    if (!(p._search || "").includes(q)) continue;
+    html += hitRow(p);
+    if (++n >= 8) break;
+  }
+  box.innerHTML = n ? html
+    : `<div class="fhit fh-none">sin coincidencias</div>`;
+  wireHits(box);
+}
+
+// coincidencias del filtro premium activo: los objetos matcheados quedan
+// visibles Y listados — un filtro que solo limpia el mapa parece roto
+// cuando sus objetivos viven en otro océano.
+function renderFilterMatches() {
+  const box = document.getElementById("f-matches");
+  if (!box) return;
+  if (!propFilter.active) { box.innerHTML = ""; return; }
+  const { military, naval, country, source, q } = propFilter;
+  let html = "", n = 0, total = 0;
+  for (const f of state.tracks.values()) {
+    const p = f.properties;
+    if (!visible[p.kind]) continue;
+    if ((military || naval) && !(military && p.military || naval && p.naval)) continue;
+    if (country && p.iso !== country) continue;
+    if (source && (p.meta?.source || "") !== source) continue;
+    if (q && !(p._search || "").includes(q)) continue;
+    total++;
+    if (n < 8) { html += hitRow(p); n++; }
+  }
+  box.innerHTML = (total ? html : "") +
+    `<div class="fh-none">${total} coincidencias${total > 8 ? " (mostrando 8)" : ""}</div>`;
+  wireHits(box);
 }
 
 function buildPanel() {
@@ -125,16 +158,19 @@ function buildPanel() {
         <span class="lr-dot" style="background:${r.dot}"></span>
         <i class="lr-ico" data-lucide="${r.icon}"></i>
         <span class="lr-name">${r.name}</span>
+        <span class="lr-count" data-fcount="${r.f}"></span>
       </div>`;
     }
-    html += `<div class="lrow frow fpreset" data-f="preset">
+    html += `<div class="lrow frow fpreset${propFilter.military && propFilter.naval ? " on" : ""}" data-f="preset">
         <i class="lr-ico" data-lucide="swords"></i>
         <span class="lr-name">DEFENSA-NAVAL</span>
+        <span class="lr-count" data-fcount="preset"></span>
       </div>
       <div class="lrow fcty">
         <i class="lr-ico" data-lucide="flag"></i>
         <input id="f-country" maxlength="2" placeholder="país ISO" value="${propFilter.country}"/>
-      </div>`;
+      </div>
+      <div id="f-matches"></div>`;
     // AMBIENTE — capa meteo premium (open-meteo)
     html += `<div class="lp-group">AMBIENTE <i data-lucide="lock"></i></div>
       <div class="lrow frow${visible.meteo ? " on" : ""}" data-meteo="1">
@@ -198,17 +234,34 @@ function buildPanel() {
   });
 }
 
-// contadores por kind desde state (tracks); cámaras van aparte
+// contadores por kind desde state (tracks); cámaras van aparte.
+// También: conteo por criterio de filtro (cuántos matchea cada fila)
+// y la lista de coincidencias — se refrescan con los stats.
 function updatePanelCounts() {
   if (!rowEls.size) return;
-  const n = {};
-  for (const f of state.tracks.values()) n[f.properties.kind] = (n[f.properties.kind] || 0) + 1;
+  const n = { military: 0, naval: 0 };
+  for (const f of state.tracks.values()) {
+    const p = f.properties;
+    n[p.kind] = (n[p.kind] || 0) + 1;
+    if (p.military) n.military++;
+    if (p.naval) n.naval++;
+  }
   n.camera = state.cameras.size;
   n.airport = state.airports ? state.airports.features.length : 0;
   for (const [k, r] of rowEls) {
     const c = n[k] || 0;
     r.count.textContent = c ? c.toLocaleString() : "0";
   }
+  const el = document.getElementById("lpanel");
+  if (el) {
+    const set = (f, v) => {
+      const s = el.querySelector(`[data-fcount="${f}"]`);
+      if (s) s.textContent = v ? v.toLocaleString() : "";
+    };
+    set("military", n.military); set("naval", n.naval);
+    set("preset", n.military + n.naval);
+  }
+  renderFilterMatches();
 }
 
 // chip de frescura por fila: la fuente MÁS VIVA del grupo manda
