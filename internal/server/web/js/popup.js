@@ -1,6 +1,6 @@
 // popup.js — HTML de popups (MapLibre) e infobox.
 import { esc, flagImg } from "./util.js";
-import { state } from "./state.js";
+import { state, navStatusName } from "./state.js";
 import { displayPos } from "./motion.js";
 
 function trackPopupHTML(p) {
@@ -72,11 +72,19 @@ function trackPopupHTML(p) {
   if (p.kind === "vessel") {
     const name = p.shipName || p.callsign || "";
     const mmsi = p.id.split(":")[1] || "";
+    const cog = Math.round(p.heading_deg || 0);
+    // proa ≠ COG cuando deriva/crabbing — se muestra solo si difieren
+    const proa = p.hdgTrue >= 0 && Math.round(p.hdgTrue) !== cog ? Math.round(p.hdgTrue) + "°" : null;
     const rows = [
-      kv("mmsi", mmsi), kv("imo", p.imo), kv("nombre", name), kv("destino", p.shipDest),
-      kv("tipo", vesselTypeName(p.shipType)), kv("dims", p.shipDims && p.shipDims + " m"),
-      kv("eta", p.eta),
-      kv("vel", (p.speed_ms || 0).toFixed(1) + " m/s", "vel"), kv("rumbo", Math.round(p.heading_deg || 0) + "°", "rumbo"),
+      kv("estado", navStatusName(p.navStatus), "nav"),
+      kv("mmsi", mmsi), kv("imo", p.imo), kv("indicativo", p.shipCall),
+      kv("tipo", vesselTypeName(p.shipType)),
+      kv("eslora×manga", p.shipDims && p.shipDims + " m"),
+      kv("calado", p.draught ? p.draught.toFixed(1) + " m" : null),
+      kv("destino", p.shipDest), kv("eta", p.eta),
+      kv("vel", ((p.speed_ms || 0) / 0.514444).toFixed(1) + " kn", "velkn"),
+      kv("cog", cog + "°", "rumbo"), kv("proa", proa, "proa"),
+      kv("rot", p.rot != null ? p.rot.toFixed(1) + "°/min" : null, "rot"),
       kv("src", p.source), kv("act", (p.updated_at || "").slice(11, 19) + "Z", "act"),
     ].join("");
     const links = [
@@ -137,6 +145,11 @@ function liveVal(key, p) {
     case "vel":   return sat ? ((p.speed_ms || 0) / 1000).toFixed(2) + " km/s"
                              : (p.speed_ms || 0).toFixed(1) + " m/s";
     case "rumbo": return Math.round(p.heading_deg || 0) + "°";
+    case "velkn": return ((p.speed_ms || 0) / 0.514444).toFixed(1) + " kn";
+    case "nav":   return navStatusName(p.navStatus);
+    case "proa":  return p.hdgTrue >= 0 && Math.round(p.hdgTrue) !== Math.round(p.heading_deg || 0)
+                    ? Math.round(p.hdgTrue) + "°" : "—";
+    case "rot":   return p.rot != null ? p.rot.toFixed(1) + "°/min" : "—";
     case "act":   return (p.updated_at || "").slice(11, 19) + "Z";
     case "pos":   return null; // pos se pone en el título si hace falta
     default:      return null;
@@ -174,7 +187,7 @@ const VESSEL_TYPES = {
 };
 
 function vesselClass(t) {
-  if (t === 35) return "naval";
+  if (t === 35 || t === 55) return "naval"; // guerra + guardacostas/patrulleras
   if (t >= 60 && t <= 69) return "pass";
   if (t >= 70 && t <= 79) return "cargo";
   if (t >= 80 && t <= 89) return "tanker";

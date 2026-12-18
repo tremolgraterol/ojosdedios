@@ -64,28 +64,54 @@ type envelope struct {
 }
 
 type positionReport struct {
-	UserID     int64   `json:"UserID"`
-	Latitude   float64 `json:"Latitude"`
-	Longitude  float64 `json:"Longitude"`
-	Sog        float64 `json:"Sog"`
-	Cog        float64 `json:"Cog"`
-	TrueHeading int64  `json:"TrueHeading"`
-	NavStatus  int64   `json:"NavigationalStatus"`
+	UserID      int64   `json:"UserID"`
+	Latitude    float64 `json:"Latitude"`
+	Longitude   float64 `json:"Longitude"`
+	Sog         float64 `json:"Sog"`
+	Cog         float64 `json:"Cog"`
+	TrueHeading int64   `json:"TrueHeading"`
+	NavStatus   int64   `json:"NavigationalStatus"`
+	Rot         float64 `json:"RateOfTurn"`
+	// ExtendedClassB (msg 19) trae el estático embebido en el reporte
+	Name      string `json:"Name"`
+	ShipType  int64  `json:"ShipType"`
+	Dimension struct {
+		A, B, C, D int64
+	} `json:"Dimension"`
 }
 
 type shipStaticData struct {
-	UserID      int64  `json:"UserID"`
-	ImoNumber   int64  `json:"ImoNumber"`
-	CallSign    string `json:"CallSign"`
-	Name        string `json:"Name"`
-	Type        int64  `json:"Type"`
-	Destination string `json:"Destination"`
+	UserID      int64   `json:"UserID"`
+	ImoNumber   int64   `json:"ImoNumber"`
+	CallSign    string  `json:"CallSign"`
+	Name        string  `json:"Name"`
+	Type        int64   `json:"Type"`
+	Destination string  `json:"Destination"`
+	Draught     float64 `json:"MaximumStaticDraught"`
 	Dimension   struct {
 		A, B, C, D int64
 	} `json:"Dimension"`
 	Eta struct {
 		Month, Day, Hour, Minute int64
 	} `json:"Eta"`
+}
+
+// staticDataReport = msg 24 (estático clase B): llega en 2 partes —
+// ReportA (nombre) y ReportB (tipo/indicativo/dims), mensajes separados.
+type staticDataReport struct {
+	UserID  int64 `json:"UserID"`
+	ReportA struct {
+		Valid bool   `json:"Valid"`
+		Name  string `json:"Name"`
+	} `json:"ReportA"`
+	ReportB struct {
+		Valid     bool   `json:"Valid"`
+		ShipType  int64  `json:"ShipType"`
+		CallSign  string `json:"CallSign"`
+		Dimension struct {
+			A, B, C, D int64
+		} `json:"Dimension"`
+	} `json:"ReportB"`
 }
 
 // Stream consume el WebSocket de aisstream.io.
@@ -127,9 +153,9 @@ func (s *Stream) session(ctx context.Context, sink ingest.Sink) error {
 	defer conn.Close()
 
 	sub := map[string]any{
-		"APIKey":            s.apiKey,
-		"BoundingBoxes":     s.boxes,
-		"FilterMessageTypes": []string{"PositionReport", "ShipStaticData", "ExtendedClassBPositionReport", "StandardClassBPositionReport"},
+		"APIKey":             s.apiKey,
+		"BoundingBoxes":      s.boxes,
+		"FilterMessageTypes": []string{"PositionReport", "ShipStaticData", "ExtendedClassBPositionReport", "StandardClassBPositionReport", "StaticDataReport"},
 	}
 	if err := conn.WriteJSON(sub); err != nil {
 		return fmt.Errorf("subscribe: %w", err)
@@ -198,9 +224,29 @@ func (s *Stream) handle(env *envelope, sink ingest.Sink) {
 			pr.TrueHeading >= 0 && pr.TrueHeading < 360 {
 			heading = float64(pr.TrueHeading)
 		}
-		meta := map[string]any{"navStatus": pr.NavStatus}
+		meta := map[string]any{}
+		// NavStatus solo existe en clase A — msg 18/19 no lo traen y un
+		// 0 artificial diría "en navegación" falsamente.
+		if env.MessageType == "PositionReport" {
+			meta["navStatus"] = pr.NavStatus
+		}
+		// ROT: -128 = sin dato AIS; el resto es °/min real.
+		if pr.Rot > -127 {
+			meta["rot"] = pr.Rot
+		}
 		if pr.TrueHeading >= 0 && pr.TrueHeading < 360 {
 			meta["hdg_true"] = pr.TrueHeading
+		}
+		// clase B extendido: estático embebido (solo claves con dato —
+		// un 0 pisaría el valor bueno ya fusionado en el store)
+		if pr.ShipType > 0 {
+			meta["shipType"] = pr.ShipType
+		}
+		if nm := strings.TrimSpace(pr.Name); nm != "" {
+			meta["name"] = nm
+		}
+		if l, w := pr.Dimension.A+pr.Dimension.B, pr.Dimension.C+pr.Dimension.D; l > 0 && w > 0 {
+			meta["dimensions"] = fmt.Sprintf("%dx%d", l, w)
 		}
 		if c := MIDCountry(mmsi); c != "" {
 			meta["country"] = c
@@ -235,8 +281,43 @@ func (s *Stream) handle(env *envelope, sink ingest.Sink) {
 		sdMeta["callsign"] = strings.TrimSpace(sd.CallSign)
 		sdMeta["shipType"] = sd.Type
 		sdMeta["destination"] = strings.TrimSpace(sd.Destination)
+		if sd.Draught > 0 {
+			sdMeta["draught"] = sd.Draught
+		}
 		sdMeta["dimensions"] = fmt.Sprintf("%dx%d", sd.Dimension.A+sd.Dimension.B, sd.Dimension.C+sd.Dimension.D)
-		sdMeta["eta"] = fmt.Sprintf("%02d-%02d %02d:%02d", sd.Eta.Month, sd.Eta.Day, sd.Eta.Hour, sd.Eta.Minute)
+		// ETA AIS: month=0/day=0 = "no disponible" — no mostrar basura
+		if sd.Eta.Month > 0 && sd.Eta.Day > 0 {
+			sdMeta["eta"] = fmt.Sprintf("%02d-%02d %02d:%02d", sd.Eta.Month, sd.Eta.Day, sd.Eta.Hour, sd.Eta.Minute)
+		}
 		sink.Meta(fmt.Sprintf("ais:%d", mmsi), sdMeta)
+	case "StaticDataReport": // msg 24 — estático clase B en 2 partes
+		var sr staticDataReport
+		if inner(env, &sr) != nil {
+			return
+		}
+		mmsi := env.Meta.MMSI
+		if mmsi == 0 {
+			mmsi = sr.UserID
+		}
+		srMeta := map[string]any{}
+		if c := MIDCountry(mmsi); c != "" {
+			srMeta["country"] = c
+		}
+		if nm := strings.TrimSpace(sr.ReportA.Name); nm != "" {
+			srMeta["name"] = nm
+		}
+		if cs := strings.TrimSpace(sr.ReportB.CallSign); cs != "" {
+			srMeta["callsign"] = cs
+		}
+		if sr.ReportB.ShipType > 0 {
+			srMeta["shipType"] = sr.ReportB.ShipType
+		}
+		if l, w := sr.ReportB.Dimension.A+sr.ReportB.Dimension.B,
+			sr.ReportB.Dimension.C+sr.ReportB.Dimension.D; l > 0 && w > 0 {
+			srMeta["dimensions"] = fmt.Sprintf("%dx%d", l, w)
+		}
+		if len(srMeta) > 0 {
+			sink.Meta(fmt.Sprintf("ais:%d", mmsi), srMeta)
+		}
 	}
 }

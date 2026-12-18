@@ -130,6 +130,18 @@ function shipTypeName(t) {
   return t ? "otro" : "";
 }
 
+// NavigationalStatus AIS (clase A) → texto. 15 = indefinido, -1 = sin
+// campo (clase B no lo reporta). La tabla oficial ITU-R M.1371.
+const NAV_STATUS = [
+  "en navegación (motor)", "fondeado", "sin gobierno", "maniobra restringida",
+  "restringido por calado", "amarrado", "encallado", "pescando",
+  "navegando a vela", "reservado", "reservado", "reservado",
+  "reservado", "reservado", "ais-sart",
+];
+export function navStatusName(ns) {
+  return ns >= 0 && ns <= 14 ? NAV_STATUS[ns] : "";
+}
+
 // Precompute: meta -> propiedades PRIMITIVAS.
 // OJO: GeoJSON→tile de MapLibre descarta objetos anidados — p.meta NO llega
 // al feature clickeado. Todo lo usado por estilos/popups va a top-level.
@@ -148,8 +160,13 @@ export function enrich(f) {
   p.shipDest = m.destination || "";
   p.shipType = m.shipType || 0;
   p.imo = m.imo || 0;
+  p.shipCall = m.callsign || "";   // indicativo radio (clase A y B report-B)
   p.shipDims = m.dimensions || "";
-  p.eta = m.eta || "";
+  p.eta = m.eta && m.eta !== "00-00 00:00" ? m.eta : ""; // centinela AIS = sin ETA
+  p.draught = m.draught || 0;      // calado máx. declarado (m)
+  p.navStatus = m.navStatus == null ? -1 : m.navStatus; // -1 = sin dato (clase B)
+  p.hdgTrue = m.hdg_true == null ? -1 : m.hdg_true;     // proa real (≠ COG)
+  p.rot = m.rot == null ? null : m.rot;                 // vel. de giro °/min
   p.headline = m.headline || "";
   p.severity = m.severity || "";
   p.area = m.area || "";
@@ -203,8 +220,8 @@ export function enrich(f) {
   p._search = [
     f.id, p.callsign, p.shipName, p.reg, p.icaoType, p.acClass,
     shipTypeName(p.shipType), String(p.shipType || ""), String(p.imo || ""),
-    p.iso, p.countryName, p.squawk, p.emerg, p.kind, p.shipDest,
-    p.headline, p.place, p.ip, p.malware, p.domain, p.city,
+    p.iso, p.countryName, p.squawk, p.emerg, p.kind, p.shipDest, p.shipCall,
+    navStatusName(p.navStatus), p.headline, p.place, p.ip, p.malware, p.domain, p.city,
   ].join(" ").toLowerCase();
   return f;
 }
