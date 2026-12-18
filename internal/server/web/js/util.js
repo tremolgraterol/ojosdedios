@@ -30,9 +30,11 @@ function wireAlerts() {
   const badge = document.getElementById("al-badge");
   if (!box || !badge) return;
   badge.classList.add("zero");
-  document.getElementById("al-toggle").addEventListener("click", () => {
-    box.classList.toggle("collapsed");
-    if (!box.classList.contains("collapsed")) { // al abrir, todo leído
+  // la cabecera completa pliega; ✕ limpia sin plegar
+  document.getElementById("al-head").addEventListener("click", e => {
+    if (e.target.closest("#al-clear")) return;
+    box.classList.toggle("closed");
+    if (!box.classList.contains("closed")) { // al abrir, todo leído
       _unread = 0; badge.textContent = "0"; badge.classList.add("zero");
     }
   });
@@ -65,9 +67,9 @@ function toast(msg, kind, onClick) {
   list.prepend(t);
   // emergencia → desplegar siempre; el resto solo suma al badge plegado
   if (kind === "bad") {
-    box.classList.remove("collapsed");
+    box.classList.remove("closed");
     _unread = 0; badge.textContent = "0"; badge.classList.add("zero");
-  } else if (box.classList.contains("collapsed")) {
+  } else if (box.classList.contains("closed")) {
     _unread++;
     badge.textContent = String(_unread);
     badge.classList.remove("zero");
@@ -94,4 +96,4 @@ function havKm(lon1, lat1, lon2, lat2) {
 // track_history (PostGIS) vía /api/trails — la memoria queda acotada y
 // no hay fuga de rastros huérfanos. La punta predicha se añade al render.
 
-export { toast, esc, flagImg, hexA, havKm, SQUAWK_ALERTS };
+export { toast, esc, flagImg, hexA, havKm, SQUAWK_ALERTS, wireAlerts };

@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8"/>
-<title>Ojo de Dios — Telemetría Global</title>
+<title>Ojo de Dios — Consola de Telemetría</title>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <link rel="icon" href="data:,"/>
 <link href="/vendor/maplibre/maplibre-gl.css" rel="stylesheet"/>
@@ -11,19 +11,75 @@
 </head>
 <body>
 <div id="topbar">
-  <button id="layers-btn" title="Panel de capas">☰</button>
-  <span class="brand">◉ OJO DE DIOS</span>
+  <button id="layers-btn" title="Panel de capas"><i data-lucide="panel-left"></i></button>
+  <span class="brand"><i data-lucide="eye"></i> OJO DE DIOS</span>
   <span id="stats">conectando…</span>
   <div class="spacer"></div>
-  <button id="replay-btn" class="hidden" title="Replay histórico">◷</button>
-  <button id="auth-btn" class="hidden" title="Acceso a funciones premium">◈</button>
+  <button id="analytics-btn" class="hidden" title="Analítica"><i data-lucide="chart-column"></i></button>
+  <button id="replay-btn" class="hidden" title="Replay histórico"><i data-lucide="history"></i></button>
+  <button id="auth-btn" class="hidden" title="Acceso a funciones premium"><i data-lucide="key-round"></i></button>
   <button id="toggle3d" title="Cambiar vista 2D/3D">3D</button>
 </div>
-<div id="replaybar" class="hidden">
-  <button id="rp-play" title="Reproducir">▶</button>
-  <input id="rp-slider" type="range" min="0" max="1000" value="1000"/>
-  <span id="rp-time"></span>
-  <button id="rp-exit" title="Volver a tiempo real">✕ VIVO</button>
+<div id="console">
+  <aside id="dock-l">
+    <section class="rsec" id="sec-cap">
+      <button class="rtab" data-sec="sec-cap">
+        <i data-lucide="layers"></i><span>CAPAS</span><i data-lucide="chevron-down" class="rchev"></i>
+      </button>
+      <div id="lpanel" class="rbody"></div>
+    </section>
+    <section class="rsec closed" id="sec-leg">
+      <button class="rtab" data-sec="sec-leg">
+        <i data-lucide="book-open"></i><span>LEYENDA</span><i data-lucide="chevron-down" class="rchev"></i>
+      </button>
+      <div id="legend" class="rbody">
+        <div><span class="sw" style="background:#9aa4ad"></span> en tierra / rodaje</div>
+        <div><span class="sw" style="background:#4dd06a"></span> aéreo &lt;2000 m (despegue/aterrizaje)</div>
+        <div><span class="sw" style="background:#ffb020"></span> aéreo civil crucero</div>
+        <div><span class="sw" style="background:#ff4438"></span> aéreo militar</div>
+        <div><span class="sw" style="background:#38a5ff"></span> embarcación civil</div>
+        <div><span class="sw" style="background:#8a97a5"></span> buque naval</div>
+        <div><span class="sw" style="background:#ff8c2a"></span> evento de tráfico</div>
+        <div><span class="sw" style="background:#ff5a5a"></span> sismo</div>
+        <div><span class="sw" style="background:#ff8800"></span> volcán en alerta</div>
+        <div><span class="sw" style="background:#39f5df"></span> noticia OSINT</div>
+        <div><span class="sw" style="background:#a78bfa"></span> satélite (órbita real)</div>
+        <div><span class="sw" style="background:#e04040;border-radius:50%"></span> cámara</div>
+        <div><span class="sw" style="background:#ff3b5c"></span> amenaza (C2 / malware / scanner)</div>
+        <div><span class="sw" style="background:#ff2244"></span> ataque → este host</div>
+      </div>
+    </section>
+  </aside>
+  <div id="stage">
+    <div id="map2d"></div>
+    <div id="cesium3d" class="hidden"></div>
+    <div id="analytics" class="hidden"></div>
+    <div id="replaybar" class="hidden">
+      <button id="rp-play" title="Reproducir"><i data-lucide="play"></i></button>
+      <input id="rp-slider" type="range" min="0" max="1000" value="1000"/>
+      <span id="rp-time"></span>
+      <button id="rp-exit" title="Volver a tiempo real">VIVO</button>
+    </div>
+  </div>
+  <aside id="dock-r">
+    <section class="rsec closed" id="sec-sel">
+      <button class="rtab" data-sec="sec-sel">
+        <i data-lucide="crosshair"></i><span>SELECCIÓN</span><i data-lucide="chevron-down" class="rchev"></i>
+      </button>
+      <div id="selbox" class="rbody">
+        <div class="sel-empty">clickea un objeto del mapa o un resultado de búsqueda</div>
+      </div>
+    </section>
+    <section class="rsec" id="alerts">
+      <div id="al-head" class="rtab">
+        <i data-lucide="siren"></i><span class="al-title">ALERTAS</span>
+        <span id="al-badge">0</span>
+        <button id="al-clear" title="limpiar alertas"><i data-lucide="x"></i></button>
+        <i data-lucide="chevron-down" class="rchev"></i>
+      </div>
+      <div id="al-list" class="rbody"></div>
+    </section>
+  </aside>
 </div>
 <div id="authbox" class="hidden">
   <input id="auth-user" placeholder="usuario" autocomplete="username"/>
@@ -31,35 +87,15 @@
   <button id="auth-go">entrar</button>
   <div id="auth-msg"></div>
 </div>
-<aside id="lpanel"></aside>
-<div id="map2d"></div>
-<div id="legend">
-  <div><span class="sw" style="background:#9aa4ad"></span> en tierra / rodaje</div>
-  <div><span class="sw" style="background:#4dd06a"></span> aéreo &lt;2000 m (despegue/aterrizaje)</div>
-  <div><span class="sw" style="background:#ffb020"></span> aéreo civil crucero</div>
-  <div><span class="sw" style="background:#ff4438"></span> aéreo militar</div>
-  <div><span class="sw" style="background:#38a5ff"></span> embarcación civil</div>
-  <div><span class="sw" style="background:#8a97a5"></span> buque naval</div>
-  <div><span class="sw" style="background:#ff8c2a"></span> evento de tráfico</div>
-  <div><span class="sw" style="background:#ff5a5a"></span> sismo</div>
-  <div><span class="sw" style="background:#ff8800"></span> volcán en alerta</div>
-  <div><span class="sw" style="background:#39f5df"></span> noticia OSINT</div>
-  <div><span class="sw" style="background:#a78bfa"></span> satélite (órbita real)</div>
-  <div><span class="sw" style="background:#e04040;border-radius:50%"></span> cámara</div>
-  <div><span class="sw" style="background:#ff3b5c"></span> amenaza (C2 / malware / scanner)</div>
-  <div><span class="sw" style="background:#ff2244"></span> ataque → este host</div>
+<div id="statusbar">
+  <span id="sb-ws" title="WebSocket"></span>
+  <span id="sb-feeds"></span>
+  <span class="sb-sp"></span>
+  <span id="sb-ll" title="posición del cursor">—</span>
+  <span id="sb-clock" title="UTC">--:--:--Z</span>
 </div>
-<div id="cesium3d" class="hidden"></div>
-<div id="infobox" class="hidden"></div>
-<aside id="alerts" class="collapsed">
-  <div id="al-head">
-    <span class="al-title">⚠ ALERTAS</span>
-    <span id="al-badge">0</span>
-    <button id="al-clear" title="limpiar alertas">✕</button>
-    <button id="al-toggle" title="plegar/desplegar">▴</button>
-  </div>
-  <div id="al-list"></div>
-</aside>
+<script src="/vendor/lucide.min.js"></script>
+<script src="/vendor/echarts.min.js"></script>
 <script src="/vendor/maplibre/maplibre-gl.js"></script>
 <script src="/vendor/deckgl/dist.min.js"></script>
 <script>window.CESIUM_BASE_URL = "/vendor/cesium/";</script>

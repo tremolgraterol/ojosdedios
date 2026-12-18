@@ -46,14 +46,24 @@ los paths aceptan placeholders `{lat} {lon} {r}`).
 Auth premium (`OJO_USERS`): `POST /api/login` · `POST /api/logout` ·
 `GET /api/session` — cookie HMAC `ojo_sess` (12h). Endpoints gated usan
 `auth.requireAuth`: `GET /api/replay?at=<ms>&span_m=<min>` interpola
-posiciones históricas de todos los tracks. Público = visor; autenticado =
-filtros avanzados + histórico + METEO.
+posiciones históricas de todos los tracks · `GET /api/analytics?h=<horas≤168>`
+(actividad hora×fuente vía `store.ActivitySource` + desglose vivo kind/país/
+militar). Público = visor; autenticado = filtros avanzados + histórico +
+METEO + analítica.
+
+Frontend = consola docked (topbar/dock-l/stage/dock-r/statusbar — nada
+flota): secciones `.rsec` colapsables (CAPAS+LEYENDA izq, SELECCIÓN+ALERTAS
+der), ficha de selección docked en `#selbox` (`selectInDock` en popup.js),
+búsqueda tipada con resultados `.fhit` (propFilter.q sobre `p._search`),
+statusbar (WS/feeds/coords/reloj UTC), vista ANALÍTICA con ECharts
+(`js/analytics.js`). Iconos: Lucide vendored (`/vendor/lucide.min.js`,
+`createIcons()` tras inyectar HTML); gráficos: ECharts vendored.
 
 Frontend premium (gated a sesión): grupo FILTROS (propFilter: military/naval/
-país/fuente + preset DEFENSA-NAVAL), barra de replay temporal ◷ (`js/replay.js`),
-capa METEO (`js/meteo.js` — grilla 7×5 del viewport contra Open-Meteo
-forecast+marine, sin key, flechas de viento teñidas por velocidad + anillos
-de ola + ficha por punto).
+país/fuente + preset DEFENSA-NAVAL), barra de replay temporal (`js/replay.js`),
+capa METEO (`js/meteo.js` — campos bilineales sobre Open-Meteo forecast+marine
+sin key: grilla mundial 32×16 fija + local 12×9 del viewport → canvas con blur
+gaussiano → deck.BitmapLayer; click = muestra interpolada).
 
 Eventos WS: `snapshot`, `track`, `track-remove`, `cameras`, `geofence`.
 

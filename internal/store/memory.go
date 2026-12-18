@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"maps"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -169,6 +171,32 @@ func (m *Memory) Cameras(_ context.Context) ([]*model.Camera, error) {
 		cp.Meta = maps.Clone(c.Meta)
 		out = append(out, &cp)
 	}
+	return out, nil
+}
+
+// Activity agrega la historia en RAM: fixes por hora × fuente (para
+// /api/analytics). La ventana efectiva es lo que vive desde el arranque.
+func (m *Memory) Activity(_ context.Context, since time.Time) ([]ActivityRow, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	type key struct {
+		h, src string
+	}
+	agg := map[key]int{}
+	for id, pts := range m.history {
+		src, _, _ := strings.Cut(id, ":")
+		for _, p := range pts {
+			if !p.TS.Before(since) {
+				agg[key{p.TS.UTC().Truncate(time.Hour).Format(time.RFC3339), src}]++
+			}
+		}
+	}
+	out := make([]ActivityRow, 0, len(agg))
+	for k, n := range agg {
+		h, _ := time.Parse(time.RFC3339, k.h)
+		out = append(out, ActivityRow{H: h, Src: k.src, N: n})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].H.Before(out[j].H) })
 	return out, nil
 }
 

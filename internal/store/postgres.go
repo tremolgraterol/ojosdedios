@@ -217,6 +217,29 @@ func scanPoints(rows pgx.Rows) ([]model.TrackPoint, error) {
 	return out, rows.Err()
 }
 
+// Activity — idéntica a la de PostGIS; el esquema plain tiene la misma
+// tabla track_history (sin geom, pero la query no la toca).
+func (p *Postgres) Activity(ctx context.Context, since time.Time) ([]ActivityRow, error) {
+	rows, err := p.pool.Query(ctx, `
+		SELECT date_trunc('hour', ts) AS h, split_part(track_id, ':', 1) AS src, count(*)
+		FROM track_history
+		WHERE ts > $1
+		GROUP BY 1, 2 ORDER BY 1`, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ActivityRow
+	for rows.Next() {
+		var r ActivityRow
+		if err := rows.Scan(&r.H, &r.Src, &r.N); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 func (p *Postgres) PutCameras(ctx context.Context, cams []*model.Camera) error {
 	batch := &pgx.Batch{}
 	for _, c := range cams {

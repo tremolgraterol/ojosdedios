@@ -100,6 +100,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/ninjas/logo", s.handleLogo)
 	s.mux.HandleFunc("GET /api/status", s.handleStatus)
 	s.mux.HandleFunc("GET /api/replay", s.auth.requireAuth(s.handleReplay))
+	s.mux.HandleFunc("GET /api/analytics", s.auth.requireAuth(s.handleAnalytics))
 	s.mux.HandleFunc("POST /api/login", s.handleLogin)
 	s.mux.HandleFunc("POST /api/logout", s.handleLogout)
 	s.mux.HandleFunc("GET /api/session", s.handleSession)
@@ -266,6 +267,60 @@ func (s *Server) handleReplay(w http.ResponseWriter, r *http.Request) {
 		feats = append(feats, tt.GeoJSON())
 	}
 	writeJSON(w, 200, model.FeatureCollection(feats))
+}
+
+// handleAnalytics — /api/analytics?h=24 (requireAuth).
+// Serie temporal: ActivitySource agrega track_history (hora×fuente);
+// el desglose vivo (kind/país/militar) sale de Tracks() — siempre honesto.
+func (s *Server) handleAnalytics(w http.ResponseWriter, r *http.Request) {
+	h, _ := strconv.Atoi(r.URL.Query().Get("h"))
+	if h <= 0 || h > 168 {
+		h = 24
+	}
+	ctx := r.Context()
+	var act []store.ActivityRow
+	if as, ok := s.st.(store.ActivitySource); ok {
+		rows, err := as.Activity(ctx, time.Now().Add(-time.Duration(h)*time.Hour))
+		if err != nil {
+			log.Printf("[analytics] activity: %v", err)
+		} else {
+			act = rows
+		}
+	}
+	tracks, err := s.st.Tracks(ctx)
+	if err != nil {
+		writeJSON(w, 500, map[string]string{"error": err.Error()})
+		return
+	}
+	byKind := map[string]int{}
+	countries := map[string]int{}
+	military, naval := 0, 0
+	for _, t := range tracks {
+		byKind[string(t.Kind)]++
+		if c, _ := t.Meta["country"].(string); c != "" {
+			countries[c]++
+		}
+		if m, _ := t.Meta["military"].(bool); m {
+			military++
+		}
+		if st, _ := t.Meta["shipType"].(float64); st == 35 {
+			naval++
+		}
+	}
+	cams, _ := s.st.Cameras(ctx)
+	writeJSON(w, 200, map[string]any{
+		"hours":    h,
+		"at":       time.Now().UTC(),
+		"activity": act,
+		"live": map[string]any{
+			"total":     len(tracks),
+			"by_kind":   byKind,
+			"countries": countries,
+			"military":  military,
+			"naval":     naval,
+		},
+		"cameras": len(cams),
+	})
 }
 
 // interpAt interpola la posición en `at` sobre puntos cronológicos.

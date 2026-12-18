@@ -3,7 +3,7 @@ import { state, visible, passesFilter, KIND_COLOR, altExag } from "./state.js";
 import { displayPos } from "./motion.js";
 import { esc, flagImg } from "./util.js";
 import { iconCanvas3D, classifyAircraft } from "./icons.js";
-import { photoHTML, enrichPopup, airportInfo, vesselSVGInner } from "./popup.js";
+import { photoHTML, enrichPopup, airportInfo, vesselSVGInner, clearSelection } from "./popup.js";
 
 /* ---------- vista 3D Cesium ---------- */
 
@@ -101,7 +101,7 @@ const primCams = new Map(); // camID -> point
 
 function showInfoPanel(f) {
   const p = f.properties;
-  const box = document.getElementById("infobox");
+  const box = document.getElementById("selbox");
   // foto de la ficha: aeronave → planespotters (por ICAO24), barco → wikimedia
   let photo = "";
   if (p.kind === "aircraft") {
@@ -135,7 +135,7 @@ function showInfoPanel(f) {
   ].filter(Boolean).join("");
   box.innerHTML = `<button class="ib-x">×</button>` + rows;
   box.querySelector(".ib-x").addEventListener("click", hideInfoPanel);
-  box.classList.remove("hidden");
+  document.getElementById("sec-sel")?.classList.remove("closed");
   // ficha viva — tickSelCard refresca; onExpire suelta cámara+modelo si expira
   state.selCard = { el: box, id: p.id, onExpire: hideInfoPanel };
   attachSelModel(p.id); // modelo 3D real que sigue al track
@@ -463,9 +463,8 @@ function releaseSelModel() {
 }
 
 function hideInfoPanel() {
-  state.selCard = null;
+  clearSelection();
   releaseSelModel();
-  document.getElementById("infobox").classList.add("hidden");
   clearSelTrail3D();
 }
 

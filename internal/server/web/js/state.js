@@ -15,6 +15,7 @@ export const state = {
   feeds: {}, // source -> {fresh_s, count} desde /api/status
   authed: false, authEnabled: false, authUser: "", // sesión premium (auth.go)
   replaying: false, replayAt: 0, // modo replay: el mapa muestra el pasado
+  view: "map",    // "map" | "analytics" — qué hijo de #stage está visible
   airports: null, // FeatureCollection estático (openflights)
   selCard: null, // {popup?, el, id} — ficha abierta que sigue al track
   meteo: { pts: [], at: 0, world: null, local: null }, // campos meteo (meteo.js)
@@ -47,6 +48,7 @@ export const propFilter = {
   naval: false,
   country: "",   // ISO2 — "VE", "US"…
   source: "",    // meta.source del feed (adsb, ais, threatintel…)
+  q: "",         // búsqueda tipada: nombre·icao·mmsi·tipo·país·squawk·ip…
 };
 
 export function passesFilter(p) {
@@ -56,6 +58,7 @@ export function passesFilter(p) {
   if ((wantMil || wantNav) && !(wantMil && p.military || wantNav && p.naval)) return false;
   if (propFilter.country && p.iso !== propFilter.country.toUpperCase()) return false;
   if (propFilter.source && (p.meta?.source || "") !== propFilter.source) return false;
+  if (propFilter.q && !(p._search || "").includes(propFilter.q)) return false;
   return true;
 }
 
@@ -111,6 +114,20 @@ export const COUNTRY_ISO = {
   "Mongolia": "MN", "Yemen": "YE", "Bhutan": "BT", "Syria": "SY",
   "Oman": "OM", "San Marino": "SM", "Montenegro": "ME",
 };
+
+// shipType AIS (código) → nombre buscable: "tanquero", "pesquero"…
+// El filtro de texto matchea contra esto, no solo contra el número.
+function shipTypeName(t) {
+  if (t >= 80 && t <= 89) return "tanquero tanker";
+  if (t >= 70 && t <= 79) return "carga cargo";
+  if (t >= 60 && t <= 69) return "pasajeros passenger ferry";
+  if (t >= 50 && t <= 59) return "especial sar ley piloto";
+  if (t === 30) return "pesquero fishing";
+  if (t === 35) return "naval militar warship";
+  if (t === 36 || t === 37) return "velero recreo sailing";
+  if (t >= 31 && t <= 34) return "remolque tug draga";
+  return t ? "otro" : "";
+}
 
 // Precompute: meta -> propiedades PRIMITIVAS.
 // OJO: GeoJSON→tile de MapLibre descarta objetos anidados — p.meta NO llega
@@ -181,6 +198,13 @@ export function enrich(f) {
   p.label = p.callsign || "";
   if (!p.label && (p.kind === "threat" || p.kind === "attack")) p.label = p.ip;
   p.label3d = (p.iso ? p.iso + " " : "") + (p.callsign || "");
+  // índice de búsqueda tipada (FILTROS ◈): f.id lleva el ICAO24/MMSI del feed
+  p._search = [
+    f.id, p.callsign, p.shipName, p.reg, p.icaoType, p.acClass,
+    shipTypeName(p.shipType), String(p.shipType || ""), String(p.imo || ""),
+    p.iso, p.countryName, p.squawk, p.emerg, p.kind, p.shipDest,
+    p.headline, p.place, p.ip, p.malware, p.domain, p.city,
+  ].join(" ").toLowerCase();
   return f;
 }
 

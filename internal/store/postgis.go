@@ -222,6 +222,29 @@ func (p *PostGIS) Trails(ctx context.Context, maxAge time.Duration, perTrack int
 	return out, nil
 }
 
+// Activity agrega track_history en SQL: fixes por hora × fuente del id.
+// Sirve la serie temporal de /api/analytics sin traer las filas crudas.
+func (p *PostGIS) Activity(ctx context.Context, since time.Time) ([]ActivityRow, error) {
+	rows, err := p.pool.Query(ctx, `
+		SELECT date_trunc('hour', ts) AS h, split_part(track_id, ':', 1) AS src, count(*)
+		FROM track_history
+		WHERE ts > $1
+		GROUP BY 1, 2 ORDER BY 1`, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ActivityRow
+	for rows.Next() {
+		var r ActivityRow
+		if err := rows.Scan(&r.H, &r.Src, &r.N); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 func (p *PostGIS) PutCameras(ctx context.Context, cams []*model.Camera) error {
 	batch := &pgx.Batch{}
 	for _, c := range cams {

@@ -33,3 +33,17 @@ type Pruner interface {
 	// DeleteStale borra tracks cuyo updated_at excede su TTL (model.LiveTTL).
 	DeleteStale(ctx context.Context) (int64, error)
 }
+
+// ActivityRow — un bucket de actividad histórica: fixes por hora × fuente
+// (la fuente se extrae del prefijo "src:" del track_id).
+type ActivityRow struct {
+	H   time.Time `json:"h"`
+	Src string    `json:"src"`
+	N   int       `json:"n"`
+}
+
+// ActivitySource es opcional (como Pruner): stores que lo implementan
+// agregan la historia para /api/analytics.
+type ActivitySource interface {
+	Activity(ctx context.Context, since time.Time) ([]ActivityRow, error)
+}

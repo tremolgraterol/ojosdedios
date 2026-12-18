@@ -3,7 +3,7 @@ import { state, visible, passesFilter, EMPTY_FC, KIND_COLOR } from "./state.js";
 import { displayPos } from "./motion.js";
 import { hexA, toast, havKm, esc } from "./util.js";
 import { buildAcIcons, iconCanvas3D, buildAtlas, getAtlas, iconKey, iconSize } from "./icons.js";
-import { trackPopupHTML, cameraPopupHTML, meteoPopupHTML, enrichPopup, enrichWeather, airportLink } from "./popup.js";
+import { trackPopupHTML, cameraPopupHTML, meteoPopupHTML, enrichPopup, enrichWeather, airportLink, selectInDock, clearSelection } from "./popup.js";
 import { sampleMeteo } from "./meteo.js";
 import { loadRoute } from "./view3d.js";
 
@@ -152,26 +152,21 @@ function init2D() {
     }).catch(() => {});
     state.map.on("click", "airports", e => {
       const p = e.features[0].properties;
-      const popup = new maplibregl.Popup({ maxWidth: "320px" })
-        .setLngLat(e.lngLat)
-        .setHTML(`<div class="popup-title">✈ ${esc(p.name)}</div>` +
+      selectInDock(`<div class="popup-title"><i data-lucide="tower-control"></i> ${esc(p.name)}</div>` +
           `<div class="pp-grid">` +
           `<div class="pp-kv"><span>iata</span><b>${esc(p.iata)}</b></div>` +
           `<div class="pp-kv"><span>icao</span><b>${esc(p.icao)}</b></div>` +
           `<div class="pp-kv"><span>ciudad</span><b>${esc(p.city)}</b></div>` +
           `<div class="pp-kv"><span>país</span><b>${esc(p.country)}</b></div>` +
-          `</div><div class="popup-meta"><a href="https://www.flightradar24.com/airport/${encodeURIComponent(p.iata.toLowerCase())}" target="_blank" rel="noopener">flightradar24 ↗</a></div>`)
-        .addTo(state.map);
-      enrichWeather(popup.getElement(), e.lngLat.lat, e.lngLat.lng);
+          `</div><div class="popup-meta"><a href="https://www.flightradar24.com/airport/${encodeURIComponent(p.iata.toLowerCase())}" target="_blank" rel="noopener">flightradar24 ↗</a></div>`,
+        null);
+      enrichWeather(document.getElementById("selbox"), e.lngLat.lat, e.lngLat.lng);
     });
 
     state.map.on("click", "cameras", e => {
       const p = e.features[0].properties;
-      const popup = new maplibregl.Popup({ maxWidth: "320px" })
-        .setLngLat(e.lngLat)
-        .setHTML(cameraPopupHTML(p))
-        .addTo(state.map);
-      enrichWeather(popup.getElement(), e.lngLat.lat, e.lngLat.lng);
+      selectInDock(cameraPopupHTML(p), null);
+      enrichWeather(document.getElementById("selbox"), e.lngLat.lat, e.lngLat.lng);
     });
 
     // hit-test manual sobre el canvas overlay (los tracks ya no son capas)
@@ -181,45 +176,27 @@ function init2D() {
         // campo METEO activo → muestra interpolada en CUALQUIER punto
         if (visible.meteo && state.meteo.pts.length) {
           const mp = sampleMeteo(e.lngLat.lng, e.lngLat.lat);
-          if (mp) {
-            new maplibregl.Popup({ maxWidth: "300px" })
-              .setLngLat(e.lngLat)
-              .setHTML(meteoPopupHTML(mp))
-              .addTo(state.map);
-            return;
-          }
+          if (mp) { selectInDock(meteoPopupHTML(mp), null); return; }
         }
-        // clic en vacío → suelta la mira y cierra la ficha
-        state.selectedTrack = null;
-        if (state.selCard && state.selCard.popup) { state.selCard.popup.remove(); state.selCard = null; }
+        // clic en vacío → suelta la mira y limpia la ficha
+        clearSelection();
         return;
       }
       const p = hit.properties;
-      // cierra ficha anterior — los popups no se reemplazan solos y se apilaban
-      if (state.selCard && state.selCard.popup) state.selCard.popup.remove();
       state.selectedTrack = p.id;
       originCoord = null; originCode = "";
       if (state.map.getSource("route-endpoints")) state.map.getSource("route-endpoints").setData(EMPTY_FC);
-      const popup = new maplibregl.Popup({ maxWidth: "320px" })
-        .setLngLat(displayPos(p))   // anclado al track, no al punto del clic
-        .setHTML(trackPopupHTML(p))
-        .addTo(state.map);
-      // ficha viva: el popup persigue al objeto y refresca sus datos
-      const cardEl = popup.getElement().querySelector(".maplibregl-popup-content");
-      state.selCard = { popup, el: cardEl, id: p.id };
-      popup.on("close", () => {
-        if (state.selCard && state.selCard.popup === popup) state.selCard = null;
-        if (state.selectedTrack === p.id) state.selectedTrack = null; // suelta la mira
-      });
-      enrichPopup(cardEl, p, hit.geometry.coordinates);
+      // ficha viva en el dock SELECCIÓN — tickSelCard refresca data-lv
+      selectInDock(trackPopupHTML(p), p, hit.geometry.coordinates);
       loadHistory(p.id);
       loadRoute(p.id, async rt => {
-        const el = popup.getElement().querySelector(".maplibregl-popup-content");
+        const el = document.getElementById("selbox");
         const [o, d] = await Promise.all([
           rt.origin ? airportLink(rt.origin) : "?",
           rt.destination ? airportLink(rt.destination) : "?",
         ]);
-        if (el) el.insertAdjacentHTML("beforeend",
+        // la ficha pudo cambiar a otro track mientras resolvía la ruta
+        if (el && state.selCard && state.selCard.id === p.id) el.insertAdjacentHTML("beforeend",
           `<div class="ib-row">ruta: ${o} → ${d}</div>`);
         if (rt.origin) {
           originCode = `✈ ${rt.origin}`;
@@ -227,9 +204,11 @@ function init2D() {
         }
       });
     });
-    // cursor pointer sobre entidades (throttle 150ms)
+    // cursor pointer sobre entidades (throttle 150ms) + coords al statusbar
     let _hoverAt = 0;
     state.map.on("mousemove", e => {
+      const sb = document.getElementById("sb-ll");
+      if (sb) sb.textContent = `${e.lngLat.lat.toFixed(3)}°, ${e.lngLat.lng.toFixed(3)}°`;
       const now = Date.now();
       if (now - _hoverAt < 150) return;
       _hoverAt = now;

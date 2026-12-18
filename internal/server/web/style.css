@@ -21,10 +21,14 @@ html, body {
   font-family: "Segoe UI", system-ui, sans-serif;
   overflow: hidden;
 }
+body { display: flex; flex-direction: column; }
+
+/* iconos lucide: tamaño uniforme en todo el chrome */
+.lucide { width: 14px; height: 14px; flex: none; }
+.rtab .lucide, #topbar .lucide { width: 15px; height: 15px; }
 
 #topbar {
-  position: fixed;
-  top: 0; left: 0; right: 0;
+  flex: none;
   height: 44px;
   display: flex;
   align-items: center;
@@ -36,6 +40,19 @@ html, body {
   box-shadow: 0 0 18px rgba(0, 229, 255, 0.08);
   z-index: 100;
 }
+#topbar .brand .lucide { vertical-align: -2px; margin-right: 5px; }
+#topbar button { display: inline-flex; align-items: center; gap: 5px; }
+
+/* ── consola: docks a los lados del escenario, nada flota sobre el mapa ── */
+#console { flex: 1; display: flex; min-height: 0; }
+#dock-l, #dock-r {
+  flex: none; display: flex; flex-direction: column; gap: 8px;
+  padding: 10px 0 10px 10px; min-height: 0;
+}
+#dock-l { width: 216px; }
+#dock-r { width: 268px; padding: 10px 10px 10px 0; }
+#stage { flex: 1; position: relative; min-width: 0; min-height: 0; }
+#map2d, #cesium3d, #analytics { position: absolute; inset: 0; }
 
 .brand {
   color: var(--c-primary);
@@ -51,22 +68,36 @@ html, body {
   font-variant-numeric: tabular-nums;
 }
 
-/* panel de capas — rail lateral izquierdo (patrón GEV) */
-#lpanel {
-  position: fixed; top: 52px; left: 10px; z-index: 7;
-  width: 208px;
-  /* reserva ~330px inferiores para #legend — el panel nunca la invade.
-     (con sesión hay +2 grupos premium → el contenido excede y rueda) */
-  max-height: calc(100dvh - 52px - 330px);
+/* secciones de dock — pestaña colapsable + cuerpo con scroll propio.
+   Mismo ancho por columna → alineación garantizada; plegadas quedan
+   solo las pestañas y NADA invade el mapa. */
+.rsec { display: flex; flex-direction: column; min-height: 0; }
+#sec-cap { flex: 1 1 auto; }
+#sec-leg { flex: none; margin-top: auto; }
+#sec-sel { flex: none; max-height: 62%; }
+#alerts  { flex: 1 1 auto; min-height: 90px; }
+.rtab {
+  display: flex; align-items: center; gap: 7px;
+  width: 100%; padding: 6px 10px; border-radius: 7px;
+  font-size: 10px; font-weight: 700; letter-spacing: 2px;
+  color: var(--c-primary); text-shadow: 0 0 6px rgba(0,229,255,.4);
+  background: rgba(10,15,26,.92); border: 1px solid var(--c-edge);
+  box-shadow: var(--glow); backdrop-filter: blur(6px);
+}
+.rtab > span { flex: 1; text-align: left; }
+.rtab .rchev { transition: transform .15s ease; }
+.rsec.closed .rtab .rchev { transform: rotate(-90deg); }
+.rbody {
+  margin-top: 4px; min-height: 0; flex: 1 1 auto;
   overflow-y: auto; overscroll-behavior: contain;
   scrollbar-width: thin; scrollbar-color: rgba(0,229,255,.25) transparent;
   background: rgba(10, 15, 26, 0.92); border: 1px solid var(--c-edge); border-radius: 8px;
-  box-shadow: var(--glow);
-  backdrop-filter: blur(6px);
-  padding: 6px 4px; user-select: none;
-  transition: transform .18s ease, opacity .18s ease;
+  box-shadow: var(--glow); backdrop-filter: blur(6px);
+  user-select: none;
 }
-#lpanel.closed { transform: translateX(-118%); opacity: 0; pointer-events: none; }
+.rsec.closed .rbody { display: none; }
+
+#lpanel { padding: 6px 4px; }
 #lpanel .lp-head {
   font-size: 10px; font-weight: 700; letter-spacing: 2px;
   color: var(--c-primary); padding: 2px 10px 6px;
@@ -104,13 +135,26 @@ html, body {
 #lpanel .lp-group.fp-on { color: var(--c-warn); text-shadow: 0 0 6px rgba(255,170,0,.4); }
 #lpanel .frow.on { outline: 1px solid rgba(255, 170, 0, 0.35); }
 #lpanel .fpreset { color: var(--c-warn); letter-spacing: .5px; }
-#lpanel .fcty input {
+#lpanel .fcty input, #lpanel .fsearch input {
   flex: 1; min-width: 0; background: #071018;
   border: 1px solid rgba(0,229,255,.2); border-radius: 4px;
   color: var(--c-text); font-size: 11px; padding: 3px 6px; outline: none;
-  text-transform: uppercase;
 }
-#lpanel .fcty input:focus { border-color: rgba(255,170,0,.5); }
+#lpanel .fcty input { text-transform: uppercase; }
+#lpanel .fcty input:focus, #lpanel .fsearch input:focus { border-color: rgba(255,170,0,.5); }
+#lpanel .fsearch { padding-bottom: 6px; border-bottom: 1px solid rgba(0,229,255,.08); }
+
+/* resultados de la búsqueda OBJETIVO — fila clickeable → vuela + ficha */
+#lpanel .fhit {
+  display: flex; align-items: center; gap: 7px;
+  padding: 4px 10px; border-radius: 5px; cursor: pointer;
+  font-size: 11px; color: #b8d8e2;
+}
+#lpanel .fhit:hover { background: rgba(0,229,255,.1); }
+#lpanel .fhit .fh-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#lpanel .fhit .fh-cty { color: var(--c-dim); font-size: 9px; letter-spacing: .5px; flex: none; }
+#lpanel .fhit .lucide { width: 13px; height: 13px; color: var(--c-dim); }
+#lpanel .fh-none { cursor: default; font-size: 10px; color: var(--c-dim); font-style: italic; }
 
 /* ficha con foto + grid de campos (popup 2D / infobox 3D) */
 .pp-media { margin: 4px 0 2px; }
@@ -169,13 +213,12 @@ button.filter:not(.on) { opacity: 0.45; }
 #authbox input:focus { border-color: rgba(0,229,255,.55); }
 #auth-msg { font-size: 10px; color: var(--c-bad); min-height: 12px; }
 
-/* replay: barra temporal inferior (premium) */
+/* replay: barra temporal dentro del escenario (premium) */
 #replay-btn { font-size: 14px; }
 #replaybar {
-  position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%);
+  position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
   display: flex; align-items: center; gap: 10px;
-  /* corredor central: nunca llega a #legend (izq ~390px) ni #alerts (der ~400px) */
-  width: min(620px, calc(100vw - 800px)); min-width: 240px;
+  width: min(620px, calc(100% - 40px)); min-width: 240px;
   box-sizing: border-box;
   padding: 8px 12px;
   background: rgba(10, 15, 26, 0.95); border: 1px solid rgba(255,170,0,.35);
@@ -188,27 +231,62 @@ button.filter:not(.on) { opacity: 0.45; }
 }
 #rp-exit { color: var(--c-ok); }
 
-#map2d, #cesium3d {
-  position: absolute;
-  top: 44px; left: 0; right: 0; bottom: 0;
-}
 .hidden { display: none !important; }
 /* cesium oculto pero CON tamaño: pre-carga tiles en background → el toggle
    3D es instantáneo en vez de esperar al basemap (fix "globo vacío lento") */
 #cesium3d.warm { display: block !important; visibility: hidden; pointer-events: none; }
 
-#legend {
-  position: fixed;
-  left: 12px; bottom: 30px;
-  background: rgba(10, 15, 26, 0.88);
-  border: 1px solid var(--c-edge);
-  border-radius: 6px;
+/* analítica (premium): ocupa el escenario como una vista más */
+#analytics {
+  background: var(--c-bg); overflow-y: auto; z-index: 60;
+  padding: 14px 16px; box-sizing: border-box;
+  scrollbar-width: thin; scrollbar-color: rgba(0,229,255,.25) transparent;
+}
+#analytics-btn.on { color: var(--c-primary); border-color: rgba(0,229,255,.6); box-shadow: 0 0 10px rgba(0,229,255,.3); }
+#auth-btn .auth-u { font-size: 10px; font-weight: 600; letter-spacing: .5px; }
+.an-wrap { display: flex; flex-direction: column; gap: 12px; height: 100%; min-height: 0; }
+.an-head { display: flex; align-items: center; gap: 9px; flex: none; }
+.an-head .lucide { color: var(--c-primary); }
+.an-head .an-title {
+  color: var(--c-primary); font-weight: 700; letter-spacing: 2px; font-size: 13px;
+  text-shadow: 0 0 8px rgba(0,229,255,.5);
+}
+.an-head .an-sub { color: var(--c-dim); font-size: 10px; letter-spacing: .5px; }
+.an-head .an-sp { flex: 1; }
+.an-head .an-upd { color: var(--c-dim); font-size: 10px; font-family: monospace; }
+.an-btn { padding: 4px 7px; }
+.an-kpis { display: flex; gap: 10px; flex: none; }
+.an-kpi {
+  flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 10px 6px;
+  background: rgba(10,15,26,.92); border: 1px solid var(--c-edge); border-radius: 8px;
   box-shadow: var(--glow);
+}
+.an-kpi b { font-size: 20px; color: var(--c-text); font-variant-numeric: tabular-nums; }
+.an-kpi b.k-mil { color: #ff6b5e; }
+.an-kpi span { font-size: 9px; letter-spacing: 1.5px; color: var(--c-dim); text-transform: uppercase; }
+.an-grid {
+  flex: 1; min-height: 0;
+  display: grid; gap: 12px;
+  grid-template-columns: 1.6fr 1fr 1fr;
+}
+.an-card {
+  display: flex; flex-direction: column; min-height: 0;
+  background: rgba(10,15,26,.92); border: 1px solid var(--c-edge); border-radius: 8px;
+  box-shadow: var(--glow); padding: 10px 12px;
+}
+.an-card h4 {
+  margin: 0 0 6px; font-size: 10px; font-weight: 700; letter-spacing: 1.8px;
+  color: var(--c-primary); text-shadow: 0 0 6px rgba(0,229,255,.35);
+}
+.an-card h4 span { color: var(--c-dim); font-weight: 400; letter-spacing: .5px; text-transform: none; }
+.an-chart { flex: 1; min-height: 0; }
+.an-empty { padding: 18px 10px; color: var(--c-dim); font-size: 11px; font-style: italic; }
+
+#legend {
   padding: 8px 11px;
   font-size: 11px;
   color: var(--c-text);
-  z-index: 50;
-  pointer-events: none;
   line-height: 1.7;
 }
 #legend .sw {
@@ -219,74 +297,40 @@ button.filter:not(.on) { opacity: 0.45; }
   vertical-align: middle;
 }
 
-/* monitores bajos: leyenda compacta a 2 columnas (~mitad de alto)
-   y el panel cede otro tramo para no tocarla */
-@media (max-height: 720px) {
-  #legend {
-    columns: 2; column-gap: 14px;
-    font-size: 10px; line-height: 1.45;
-    max-width: 340px;
-    bottom: 12px;
-  }
-  #lpanel { max-height: calc(100dvh - 52px - 210px); }
-}
-
-#infobox {
-  position: fixed;
-  top: 56px; right: 14px;
-  width: 260px;
-  background: rgba(10, 15, 26, 0.94);
-  border: 1px solid rgba(0, 229, 255, 0.35);
-  border-left: 3px solid var(--c-warn);
-  border-radius: 6px;
-  box-shadow: var(--glow);
+/* SELECCIÓN — ficha docked (reemplaza popup flotante e #infobox):
+   siempre visible, sigue al track vía data-lv; nunca tapa el mapa. */
+#selbox {
   padding: 10px 12px;
   font-size: 12px;
   color: var(--c-text);
-  z-index: 150;
 }
-#infobox .ib-title {
+#selbox .sel-empty {
+  color: var(--c-dim); font-size: 11px; font-style: italic;
+  padding: 8px 4px;
+}
+#selbox .ib-title {
   font-weight: 700;
   font-size: 14px;
   color: var(--c-primary);
   text-shadow: 0 0 6px rgba(0, 229, 255, 0.45);
   margin-bottom: 4px;
 }
-#infobox .ib-row { margin: 3px 0; line-height: 1.4; }
+#selbox .ib-row { margin: 3px 0; line-height: 1.4; }
 .fl { height: 11px; vertical-align: middle; margin-right: 4px; border-radius: 1px; box-shadow: 0 0 0 1px rgba(0,0,0,0.4); }
-#infobox .ib-x {
+#selbox .ib-x {
   position: absolute; top: 4px; right: 8px;
   background: none; border: 0; color: var(--c-dim);
   font-size: 16px; cursor: pointer;
 }
-#infobox .ib-x:hover { color: var(--c-primary); }
+#selbox .ib-x:hover { color: var(--c-primary); }
+#selbox { position: relative; }
 
-/* ALERTAS — contenedor docked (reemplaza toasts flotantes):
-   esquina fija, altura acotada, scroll interno; nunca invade el mapa.
-   Colapsado = solo la barra de título (~28px). */
-#alerts {
-  position: fixed;
-  /* right:56px — deja libre la columna del control de zoom de MapLibre */
-  bottom: 16px; right: 56px;
-  width: 330px;
-  background: rgba(10, 15, 26, 0.95);
-  border: 1px solid rgba(255, 0, 64, 0.35);
-  border-radius: 6px;
-  box-shadow: var(--glow);
-  z-index: 200;
-  display: flex; flex-direction: column;
-  max-height: 42vh;
-  overflow: hidden;
-}
+/* ALERTAS — sección docked del rail derecho; plegada = solo pestaña. */
 #al-head {
-  display: flex; align-items: center; gap: 8px;
-  padding: 6px 10px;
-  border-bottom: 1px solid rgba(255, 0, 64, 0.2);
-  cursor: default; user-select: none;
+  border-color: rgba(255, 0, 64, 0.35);
+  cursor: pointer;
 }
-#alerts.collapsed #al-list { display: none; }
-#alerts.collapsed { max-height: none; }
-.al-title { font-size: 11px; font-weight: 700; letter-spacing: .08em; color: var(--c-bad); flex: 1; }
+#al-head .al-title { color: var(--c-bad); }
 #al-badge {
   font-size: 10px; font-weight: 700; color: #fff;
   background: var(--c-bad); border-radius: 8px;
@@ -299,8 +343,7 @@ button.filter:not(.on) { opacity: 0.45; }
 }
 #al-head button:hover { color: var(--c-text); }
 #al-list {
-  overflow-y: auto;
-  scrollbar-width: thin;
+  border-color: rgba(255, 0, 64, 0.25);
   display: flex; flex-direction: column;
 }
 .al-row {
@@ -318,6 +361,27 @@ button.filter:not(.on) { opacity: 0.45; }
 .al-row.bad { border-left-color: var(--c-bad); background: rgba(255, 0, 64, 0.10); }
 .al-row.bad .al-m { color: #ffb3c0; font-weight: 600; }
 
+/* STATUSBAR — pulso del sistema, siempre visible abajo */
+#statusbar {
+  flex: none; height: 26px;
+  display: flex; align-items: center; gap: 14px;
+  padding: 0 12px;
+  background: rgba(2, 8, 19, 0.9);
+  border-top: 1px solid var(--c-edge);
+  font-size: 10px; font-family: monospace; color: var(--c-dim);
+  overflow: hidden; white-space: nowrap;
+}
+#sb-ws.on { color: var(--c-ok); }
+#sb-ws.off { color: var(--c-bad); }
+#sb-feeds { display: flex; gap: 8px; overflow: hidden; }
+.sb-feed { letter-spacing: .5px; }
+.sb-feed.on { color: var(--c-ok); }
+.sb-feed.warm { color: var(--c-warn); }
+.sb-feed.stale { color: #ff5050; }
+.sb-sp { flex: 1; }
+#sb-ll { min-width: 150px; text-align: right; }
+#sb-clock { color: var(--c-primary); font-weight: 600; }
+
 .maplibregl-popup-content {
   background: var(--c-card);
   color: var(--c-text);
@@ -334,5 +398,6 @@ button.filter:not(.on) { opacity: 0.45; }
 }
 .maplibregl-popup-tip { border-top-color: var(--c-card) !important; }
 .popup-title { font-weight: 600; color: var(--c-primary); text-shadow: 0 0 5px rgba(0,229,255,.4); margin-bottom: 4px; }
+.popup-title .lucide { width: 15px; height: 15px; vertical-align: -3px; margin-right: 4px; }
 .popup-meta { color: var(--c-dim); font-size: 11px; white-space: pre-line; }
 .popup-meta a { color: var(--c-primary); }

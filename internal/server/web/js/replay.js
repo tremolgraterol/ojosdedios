@@ -30,7 +30,7 @@ function sliderToTs() {
 
 async function fetchFrame() {
   const at = state.replayAt;
-  $("rp-time").textContent = "◷ " + fmt(at);
+  $("rp-time").textContent = fmt(at);
   let fc;
   try {
     const r = await fetch(`/api/replay?at=${at}&span_m=${SPAN_MS / 60000}`);
@@ -55,9 +55,16 @@ async function fetchFrame() {
   render2D();
 }
 
+
+// play/pause como icono lucide (el botón arranca con <i data-lucide=play>)
+function setPlayIcon(playingNow) {
+  $("rp-play").innerHTML = `<i data-lucide="${playingNow ? "pause" : "play"}"></i>`;
+  window.lucide?.createIcons?.();
+}
+
 function stopPlay() {
   if (playing) { clearInterval(playing); playing = null; }
-  $("rp-play").textContent = "▶";
+  setPlayIcon(false);
 }
 
 function open() {
@@ -69,7 +76,7 @@ function open() {
   state.dirtyTr = true;
   $("replaybar").classList.remove("hidden");
   $("rp-slider").value = 1000;
-  $("rp-time").textContent = "◷ " + fmt(baseT);
+  $("rp-time").textContent = fmt(baseT);
   fetchFrame();
 }
 
@@ -103,13 +110,13 @@ function initReplay() {
   $("rp-slider").addEventListener("input", () => {
     stopPlay();
     state.replayAt = sliderToTs();
-    $("rp-time").textContent = "◷ " + fmt(state.replayAt);
+    $("rp-time").textContent = fmt(state.replayAt);
     clearTimeout(debounce);
     debounce = setTimeout(fetchFrame, 180); // no martillear /api/replay por pixel
   });
   $("rp-play").addEventListener("click", () => {
     if (playing) { stopPlay(); return; }
-    $("rp-play").textContent = "⏸";
+    setPlayIcon(true);
     playing = setInterval(() => {
       state.replayAt = Math.min(state.replayAt + PLAY_STEP_MS, baseT);
       if (state.replayAt >= baseT) stopPlay();

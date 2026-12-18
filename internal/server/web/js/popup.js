@@ -5,23 +5,23 @@ import { displayPos } from "./motion.js";
 
 function trackPopupHTML(p) {
   if (p.kind === "event") {
-    return `<div class="popup-title">⚠ ${esc(p.callsign || "evento")}</div>` +
+    return `<div class="popup-title"><i data-lucide="triangle-alert"></i> ${esc(p.callsign || "evento")}</div>` +
       `<div class="popup-meta">${esc(p.headline || "")}\n` +
       `${esc(p.source)} · ${esc(p.severity || "?")}${p.area ? " · " + esc(p.area) : ""}</div>`;
   }
   if (p.kind === "quake") {
-    return `<div class="popup-title">◉ ${esc(p.callsign || "sismo")}</div>` +
+    return `<div class="popup-title"><i data-lucide="activity"></i> ${esc(p.callsign || "sismo")}</div>` +
       `<div class="popup-meta">magnitud: M${(p.mag || 0).toFixed(1)}` +
       ` · profundidad: ${(p.depthKm || 0).toFixed(1)} km\n` +
       `${esc(p.place || "")}${p.url ? `\n${esc(p.url)}` : ""}</div>`;
   }
   if (p.kind === "volcano") {
-    return `<div class="popup-title">▲ ${esc(p.callsign || "volcán")}</div>` +
+    return `<div class="popup-title"><i data-lucide="mountain"></i> ${esc(p.callsign || "volcán")}</div>` +
       `<div class="popup-meta">nivel: ${esc(p.alertLevel || "?")}` +
       `${p.synopsis ? "\n" + esc(p.synopsis) : ""}</div>`;
   }
   if (p.kind === "news") {
-    return `<div class="popup-title">◈ ${esc(p.headline || p.callsign || "noticia")}</div>` +
+    return `<div class="popup-title"><i data-lucide="newspaper"></i> ${esc(p.headline || p.callsign || "noticia")}</div>` +
       `<div class="popup-meta">${esc(p.domain || "")} · ${esc(p.place || "")}\n` +
       `${p.url ? esc(p.url) : ""}</div>`;
   }
@@ -37,7 +37,7 @@ function trackPopupHTML(p) {
       (p.city || p.countryName) ? `${esc(p.city)}${p.city && p.countryName ? ", " : ""}${esc(p.countryName)}` : null,
       `act: ${esc(p.updated_at)}`,
     ].filter(Boolean);
-    return `<div class="popup-title">◆ ${esc(p.ip || p.id)}</div><div class="popup-meta">${lines.join("\n")}</div>`;
+    return `<div class="popup-title"><i data-lucide="bug"></i> ${esc(p.ip || p.id)}</div><div class="popup-meta">${lines.join("\n")}</div>`;
   }
   if (p.kind === "attack") {
     const lines = [
@@ -48,7 +48,7 @@ function trackPopupHTML(p) {
       (p.city || p.countryName) ? `${esc(p.city)}${p.city && p.countryName ? ", " : ""}${esc(p.countryName)}` : null,
       `act: ${esc(p.updated_at)}`,
     ].filter(Boolean);
-    return `<div class="popup-title">⚔ ${esc(p.ip || p.id)} → nosotros</div><div class="popup-meta">${lines.join("\n")}</div>`;
+    return `<div class="popup-title"><i data-lucide="swords"></i> ${esc(p.ip || p.id)} → nosotros</div><div class="popup-meta">${lines.join("\n")}</div>`;
   }
   // ficha movimiento (aéreo/marítimo/satelital) — foto cuando hay fuente
   if (p.kind === "aircraft") {
@@ -60,7 +60,7 @@ function trackPopupHTML(p) {
       kv("rumbo", Math.round(p.heading_deg || 0) + "°", "rumbo"), kv("squawk", p.squawk),
       kv("src", p.source), kv("act", (p.updated_at || "").slice(11, 19) + "Z", "act"),
     ].join("");
-    return `<div class="popup-title">${p.emerg ? "🚨 " : ""}✈ ${esc(p.callsign || p.id)}</div>` +
+    return `<div class="popup-title">${p.emerg ? '<i data-lucide="siren"></i> ' : ""}<i data-lucide="plane"></i> ${esc(p.callsign || p.id)}</div>` +
       photo +
       `<div class="pp-grid">${rows}</div>` +
       `<div class="popup-meta">${[
@@ -90,7 +90,7 @@ function trackPopupHTML(p) {
       `/api/photo?mmsi=${esc(mmsi)}${p.imo ? "&imo=" + encodeURIComponent(p.imo) : ""}`,
       true, vesselSVGInner(p.shipType),
       `https://photos.marinetraffic.com/ais/showphoto.aspx?mmsi=${esc(mmsi)}`);
-    return `<div class="popup-title">⚓ ${esc(name || p.id)}</div>` +
+    return `<div class="popup-title"><i data-lucide="anchor"></i> ${esc(name || p.id)}</div>` +
       vphoto +
       `<div class="pp-grid">${rows}</div>` +
       `<div class="popup-meta">${[
@@ -425,7 +425,7 @@ function meteoPopupHTML(pt) {
     kv("swell", fmt(pt.swell, " m", 1)),
     kv("corriente", pt.curV != null ? `${fmt(pt.curV, " kn", 1)} ${compass(pt.curDir)}` : null),
   ] : [];
-  return `<div class="popup-title">◈ METEO${pt.sea ? " · MAR" : ""}</div>` +
+  return `<div class="popup-title"><i data-lucide="wind"></i> METEO${pt.sea ? " · MAR" : ""}</div>` +
     `<div class="pp-grid">${rows.concat(sea).join("")}</div>` +
     `<div class="popup-meta">open-meteo · ${pt.lat.toFixed(2)}, ${pt.lon.toFixed(2)}</div>`;
 }
@@ -479,7 +479,35 @@ function cameraPopupHTML(p) {
     p.stream_url && !emb ? `<a href="${esc(p.stream_url)}" target="_blank">stream ↗</a>` : "",
     p.image_url ? `<a href="${esc(p.image_url)}" target="_blank">snapshot ↗</a>` : "",
   ].filter(Boolean).join(" ");
-  return `<div class="popup-title">▣ ${esc(p.name || p.id)}</div>` +
+  return `<div class="popup-title"><i data-lucide="cctv"></i> ${esc(p.name || p.id)}</div>` +
     `<div class="popup-meta">${esc(p.source)}${p.meta && p.meta.area ? " · " + esc(p.meta.area) : ""}\n${links}</div>${media}`;
 }
-export { trackPopupHTML, cameraPopupHTML, meteoPopupHTML, photoHTML, enrichPopup, enrichAircraftCard, enrichWeather, airportInfo, airportLink, vesselSVG, vesselSVGInner, tickSelCard };
+/* ---------- SELECCIÓN docked ----------
+   Toda ficha va al panel derecho — nada flota sobre el mapa.
+   Con p (track) se vuelve ficha viva (data-lv + selCard); sin p es
+   contenido estático (cámara, meteo, aeropuerto). */
+
+function selectInDock(html, p, coords) {
+  const box = document.getElementById("selbox");
+  if (!box) return;
+  box.innerHTML = html;
+  document.getElementById("sec-sel")?.classList.remove("closed");
+  if (p && p.id) {
+    state.selCard = { el: box, id: p.id };
+    enrichPopup(box, p, coords || [p._lon, p._lat]);
+  } else {
+    state.selCard = null;
+    hydratePhotos(box);
+  }
+  window.lucide?.createIcons?.();
+}
+
+function clearSelection() {
+  state.selCard = null;
+  state.selectedTrack = null;
+  const box = document.getElementById("selbox");
+  if (box) box.innerHTML =
+    '<div class="sel-empty">clickea un objeto del mapa o un resultado de búsqueda</div>';
+}
+
+export { trackPopupHTML, cameraPopupHTML, meteoPopupHTML, photoHTML, enrichPopup, enrichAircraftCard, enrichWeather, airportInfo, airportLink, vesselSVG, vesselSVGInner, tickSelCard, selectInDock, clearSelection };

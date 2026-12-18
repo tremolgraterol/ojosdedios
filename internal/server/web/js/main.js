@@ -6,12 +6,14 @@ import { render3D, move3D, init3D } from "./view3d.js";
 import { connect, refreshTrails } from "./net.js";
 import { initReplay } from "./replay.js";
 import { initMeteo } from "./meteo.js";
+import { initAnalytics } from "./analytics.js";
 import { tickSelCard } from "./popup.js";
 
 async function main() {
   state.cfg = await fetch("/api/config").then(r => r.json()).catch(() => ({}));
   initUI();
   initReplay();
+  initAnalytics();
   init2D();
   initMeteo(); // listeners sobre state.map → después de init2D
   // pre-calienta Cesium oculto (visibility:hidden conserva tamaño) → los
