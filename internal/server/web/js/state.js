@@ -121,6 +121,7 @@ function shipTypeName(t) {
   if (t >= 80 && t <= 89) return "tanquero tanker";
   if (t >= 70 && t <= 79) return "carga cargo";
   if (t >= 60 && t <= 69) return "pasajeros passenger ferry";
+  if (t === 55) return "naval guardacostas ley coast guard enforcement";
   if (t >= 50 && t <= 59) return "especial sar ley piloto";
   if (t === 30) return "pesquero fishing";
   if (t === 35) return "naval militar warship";
@@ -139,7 +140,7 @@ export function enrich(f) {
   p.iso = m.country ? COUNTRY_ISO[m.country] : "";
   p.countryName = m.country || "";
   p.military = !!m.military;
-  p.naval = m.shipType === 35;
+  p.naval = m.shipType === 35 || m.shipType === 55; // AIS 35 militar · 55 guardacostas
   p.reg = m.reg || "";
   p.icaoType = m.icaoType || "";
   p.squawk = m.squawk || "";

@@ -155,12 +155,27 @@ func (s *Stream) session(ctx context.Context, sink ingest.Sink) error {
 	}
 }
 
+// inner extrae el payload del mensaje: aisstream lo envía anidado
+// {"<MessageType>": {...}} — el struct sale todo en cero si se
+// deserializa directo (bug: buques con rumbo/velocidad/tipo en 0).
+// Fallback a formato plano por si el proveedor cambia.
+func inner(env *envelope, out any) error {
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(env.Message, &m); err != nil {
+		return err
+	}
+	if raw, ok := m[env.MessageType]; ok {
+		return json.Unmarshal(raw, out)
+	}
+	return json.Unmarshal(env.Message, out)
+}
+
 func (s *Stream) handle(env *envelope, sink ingest.Sink) {
 	now := time.Now().UTC()
 	switch env.MessageType {
 	case "PositionReport", "StandardClassBPositionReport", "ExtendedClassBPositionReport":
 		var pr positionReport
-		if json.Unmarshal(env.Message, &pr) != nil {
+		if inner(env, &pr) != nil {
 			return
 		}
 		mmsi := env.Meta.MMSI
@@ -204,7 +219,7 @@ func (s *Stream) handle(env *envelope, sink ingest.Sink) {
 		})
 	case "ShipStaticData":
 		var sd shipStaticData
-		if json.Unmarshal(env.Message, &sd) != nil {
+		if inner(env, &sd) != nil {
 			return
 		}
 		mmsi := env.Meta.MMSI

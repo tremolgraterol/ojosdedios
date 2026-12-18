@@ -89,7 +89,7 @@ function handleEvent(ev) {
       // 731+ eventos/min con barcos↔cámaras Windy = ruido. Toast solo si:
       // aeronave siempre · barco solo si militar o muy cerca (<800m) · y solo enter.
       const p = g.track;
-      const military = p.meta?.military || p.meta?.shipType === 35;
+      const military = p.meta?.military || p.meta?.shipType === 35 || p.meta?.shipType === 55;
       const interesting = g.action === "enter" &&
         (p.kind === "aircraft" || military || g.dist_m < 800);
       if (!interesting) break;
