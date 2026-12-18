@@ -113,6 +113,9 @@ export const COUNTRY_ISO = {
   "Guyana": "GY", "Suriname": "SR", "Micronesia": "FM", "Laos": "LA",
   "Mongolia": "MN", "Yemen": "YE", "Bhutan": "BT", "Syria": "SY",
   "Oman": "OM", "San Marino": "SM", "Montenegro": "ME",
+  // completan la tabla MID de ais.go (todo MID → ISO → bandera)
+  "El Salvador": "SV", "Haiti": "HT", "Honduras": "HN", "Nicaragua": "NI",
+  "Tajikistan": "TJ",
 };
 
 // shipType AIS (código) → nombre buscable: "tanquero", "pesquero"…

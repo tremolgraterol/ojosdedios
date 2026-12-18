@@ -102,10 +102,19 @@ func (s *Server) handleVesselAPI(w http.ResponseWriter, r *http.Request) {
 		cacheKey = "vp:" + id + ":" + r.URL.Query().Get("type")
 		if r.URL.Query().Get("type") == "imo" {
 			params.Set("filter.idType", "imo")
+		} else {
+			// idType es OBLIGATORIO en la API — sin él errora siempre (bug:
+			// antes solo se mandaba para imo → MMSI devolvía 204)
+			params.Set("filter.idType", "mmsi")
 		}
 	case "events":
 		path = "portevents/vessel/" + url.PathEscape(id) + "/last"
-		cacheKey = "ve:" + id
+		cacheKey = "ve:" + id + ":" + r.URL.Query().Get("type")
+		if r.URL.Query().Get("type") == "imo" {
+			params.Set("filter.idType", "imo")
+		} else {
+			params.Set("filter.idType", "mmsi")
+		}
 	default:
 		w.WriteHeader(http.StatusNotFound)
 		return

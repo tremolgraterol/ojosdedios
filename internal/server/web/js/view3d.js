@@ -109,11 +109,10 @@ function showInfoPanel(f) {
     if (icao) photo = photoHTML(`/api/photo?icao=${icao}${p.reg ? "&reg=" + encodeURIComponent(p.reg) : ""}${p.icaoType ? "&type=" + encodeURIComponent(p.icaoType) : ""}`);
   } else if (p.kind === "vessel") {
     const mmsi = p.id.split(":")[1] || "";
-    // foto verificada por MMSI: MT CDN → Wikidata → silueta
+    // foto verificada por MMSI/IMO en Wikidata (el CDN de MT murió)
     photo = photoHTML(
       `/api/photo?mmsi=${encodeURIComponent(mmsi)}${p.imo ? "&imo=" + encodeURIComponent(p.imo) : ""}`,
-      true, vesselSVGInner(p.shipType),
-      `https://photos.marinetraffic.com/ais/showphoto.aspx?mmsi=${encodeURIComponent(mmsi)}`);
+      true, vesselSVGInner(p.shipType));
   }
   const rows = [
     p.callsign ? `<div class="ib-title">${esc(p.callsign)}</div>` : "",

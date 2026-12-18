@@ -92,12 +92,12 @@ function trackPopupHTML(p) {
       p.imo ? `<a href="https://www.vesselfinder.com/vessels/details/${esc(String(p.imo))}" target="_blank" rel="noopener">vesselfinder ↗</a>` : "",
       p.imo ? `<a href="https://www.balticshipping.com/vessel/imo/${esc(String(p.imo))}" target="_blank" rel="noopener">balticshipping ↗</a>` : "",
     ].filter(Boolean).join(" ");
-    // foto verificada por MMSI: 1º CDN de MarineTraffic (el navegador sí
-    // pasa su anti-bot, el servidor no), 2º Wikidata, si no → silueta.
+    // foto verificada por identificador: Wikidata (P587 MMSI / P458 IMO);
+    // el CDN de marinetraffic (showphoto.aspx) murió — 522 permanente.
+    // No hay API gratuita con cobertura real → silueta honesta por tipo.
     const vphoto = photoHTML(
       `/api/photo?mmsi=${esc(mmsi)}${p.imo ? "&imo=" + encodeURIComponent(p.imo) : ""}`,
-      true, vesselSVGInner(p.shipType),
-      `https://photos.marinetraffic.com/ais/showphoto.aspx?mmsi=${esc(mmsi)}`);
+      true, vesselSVGInner(p.shipType));
     return `<div class="popup-title"><i data-lucide="anchor"></i> ${esc(name || p.id)}</div>` +
       vphoto +
       `<div class="pp-grid">${rows}</div>` +
@@ -323,29 +323,55 @@ async function enrichVessel(el, p, seq) {
     if (!r.ok) return;
     const d = await r.json();
     const v = (d.vessels && d.vessels[0]) || d.vessel || d;
-    if (!v || (!v.imo && !v.deadweight_tonnage)) return;
+    if (!v || (!v.imo && !v.deadweight_tonnage && !v.country)) return;
     if (staleCard(el, p, seq)) return; // la ficha ya cambió de track
     const rows = [
       kv("imo", !p.imo && v.imo, null, "reg"),           // imo ya va en la ficha base
       kv("callsign", !p.callsign && v.call_sign, null, "reg"), // idem
       kv("registro", v.vessel_type || v.vessel_subtype, null, "reg"),
+      // bandera de registro cuando el MID del MMSI no mapeó (raro)
+      kv("bandera", !p.countryName && v.country ? `${v.country} (${v.country_code || ""})` : null, null, "reg"),
       kv("dwt", v.deadweight_tonnage ? `${Number(v.deadweight_tonnage).toLocaleString()} t` : null, null, "reg"),
       kv("gt", v.gross_tonnage ? `${Number(v.gross_tonnage).toLocaleString()} t` : null, null, "reg"),
       kv("año", v.year_built, null, "reg"), kv("puerto base", v.home_port, null, "reg"),
       kv("teu", v.teu ? Number(v.teu).toLocaleString() : null, null, "reg"),
       kv("eslora", !p.shipDims && v.length ? `${v.length} ${v.length_unit || "m"}` : null, null, "reg"), // dims ya van
-      kv("vel. máx", v.speed_observed_max ? `${v.speed_observed_max} kn` : null, null, "reg"),
+      kv("manga", !p.shipDims && v.breadth ? `${v.breadth} ${v.breadth_unit || "m"}` : null, null, "reg"),
+      kv("vel. máx", v.speed_observed_max ? `${Number(v.speed_observed_max).toFixed(1)} kn` : null, null, "reg"),
       kv("estado", v.operating_status, null, "reg"),
     ].join("");
-    if (!rows) return;
-    clearSrcRows(el, "reg"); // reemplazar en vez de acumular
-    const grid = el.querySelector(".pp-grid");
-    if (grid) grid.insertAdjacentHTML("beforeend", rows);
-    else {
-      const ib = el.querySelector(".ib-row:last-of-type");
-      if (ib) ib.insertAdjacentHTML("afterend", `<div class="pp-grid">${rows}</div>`);
+    if (rows) {
+      clearSrcRows(el, "reg"); // reemplazar en vez de acumular
+      const grid = el.querySelector(".pp-grid");
+      if (grid) grid.insertAdjacentHTML("beforeend", rows);
+      else {
+        const ib = el.querySelector(".ib-row:last-of-type");
+        if (ib) ib.insertAdjacentHTML("afterend", `<div class="pp-grid">${rows}</div>`);
+      }
     }
+    enrichVesselPorts(el, p, seq, mmsi); // último puerto reportado
   } catch { /* sin key/red → silencio */ }
+}
+
+// Último evento de puerto (equivalente al "last port call" de MarineTraffic):
+// "últ. puerto: Colombo LKCMB · zarpó 07-12 11:07Z"
+async function enrichVesselPorts(el, p, seq, mmsi) {
+  try {
+    const r = await fetch(`/api/vessel/${encodeURIComponent(mmsi)}/events`);
+    if (!r.ok) return;
+    const d = await r.json();
+    const ev = d.portEvent;
+    if (!ev || !ev.port || !ev.port.name) return;
+    if (staleCard(el, p, seq)) return;
+    const act = ev.event === "Departure" ? "zarpó"
+      : ev.event === "Arrival" ? "arribó" : ev.event;
+    const when = (ev.timestamp || "").slice(5, 16).replace("T", " ") + "Z";
+    const loc = `${ev.port.name}${ev.port.unlo_code ? " " + ev.port.unlo_code : ""}` +
+      `${ev.port.country ? ", " + ev.port.country : ""}`;
+    const grid = el.querySelector(".pp-grid");
+    const row = kv("últ. puerto", `${loc} · ${act} ${when}`, null, "reg");
+    if (grid) grid.insertAdjacentHTML("beforeend", row);
+  } catch { /* sin datos → silencio */ }
 }
 
 // Avión: specs del tipo + aerolínea (prefijo ICAO del callsign) + logo.
