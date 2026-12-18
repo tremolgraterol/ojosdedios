@@ -351,7 +351,7 @@ function renderDeck() {
     new deck.IconLayer({
       id: "meteo-wind",
       data: visible.meteo && z >= 5 && state.meteo.local ? state.meteo.local.pts : [],
-      iconAtlas: getMeteoAtlas().url,
+      iconAtlas: getMeteoAtlas().canvas,
       iconMapping: getMeteoAtlas().mapping,
       getIcon: () => "arrow",
       getPosition: q => [q.lon, q.lat],
@@ -464,7 +464,8 @@ function getMeteoAtlas() {
   c.beginPath(); c.moveTo(16, 28); c.lineTo(16, 7); c.stroke();         // astil
   c.beginPath(); c.moveTo(8, 16); c.lineTo(16, 3); c.lineTo(24, 16); c.fill(); // punta ↑ (norte)
   meteoAtlas = {
-    url: cv.toDataURL(),
+    canvas: cv, // canvas directo: un data URL carga async y deck hacía
+    // texSubImage2D con imagen aún no lista (INVALID_VALUE en consola)
     mapping: { arrow: { x: 0, y: 0, width: 32, height: 32, mask: true } },
   };
   return meteoAtlas;
