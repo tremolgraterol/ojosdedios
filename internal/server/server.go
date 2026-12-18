@@ -4,6 +4,7 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
+	"io"
 	"io/fs"
 	"log"
 	"net"
@@ -101,6 +102,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/status", s.handleStatus)
 	s.mux.HandleFunc("GET /api/replay", s.auth.requireAuth(s.handleReplay))
 	s.mux.HandleFunc("GET /api/analytics", s.auth.requireAuth(s.handleAnalytics))
+	s.mux.HandleFunc("GET /api/radar/{rest...}", s.auth.requireAuth(s.handleRadarTile))
 	s.mux.HandleFunc("POST /api/login", s.handleLogin)
 	s.mux.HandleFunc("POST /api/logout", s.handleLogout)
 	s.mux.HandleFunc("GET /api/session", s.handleSession)
@@ -303,7 +305,7 @@ func (s *Server) handleAnalytics(w http.ResponseWriter, r *http.Request) {
 		if m, _ := t.Meta["military"].(bool); m {
 			military++
 		}
-		if st, _ := t.Meta["shipType"].(float64); st == 35 {
+		if st, _ := t.Meta["shipType"].(float64); st == 35 || st == 55 {
 			naval++
 		}
 	}
@@ -321,6 +323,65 @@ func (s *Server) handleAnalytics(w http.ResponseWriter, r *http.Request) {
 		},
 		"cameras": len(cams),
 	})
+}
+
+// handleRadarTile — GET /api/radar/{rest...} (requireAuth): proxy a
+// tilecache.rainviewer.com. El CDN no envía CORS → MapLibre (fetch) no puede
+// cargar tiles directos; del mismo origen no hace falta CORS. Solo permite
+// rutas v<N>/radar/… — no es un proxy abierto.
+var radarHTTP = &http.Client{Timeout: 10 * time.Second}
+
+// caché de tiles: son inmutables → upstream solo se toca una vez por tile.
+// Sin esto el burst de ~50 tiles por frame dispara el rate-limit del CDN.
+var radarCache = struct {
+	sync.Mutex
+	m map[string][]byte
+}{m: map[string][]byte{}}
+
+func (s *Server) handleRadarTile(w http.ResponseWriter, r *http.Request) {
+	rest := r.PathValue("rest")
+	if len(rest) > 120 || strings.Contains(rest, "..") ||
+		!strings.HasPrefix(rest, "v") || !strings.Contains(rest, "/radar/") {
+		http.Error(w, "bad path", http.StatusBadRequest)
+		return
+	}
+	radarCache.Lock()
+	body, ok := radarCache.m[rest]
+	radarCache.Unlock()
+	if !ok {
+		resp, err := radarHTTP.Get("https://tilecache.rainviewer.com/" + rest)
+		if err == nil && resp.StatusCode == 429 {
+			resp.Body.Close()
+			time.Sleep(400 * time.Millisecond) // rate-limit: un retry medido
+			resp, err = radarHTTP.Get("https://tilecache.rainviewer.com/" + rest)
+		}
+		if err != nil {
+			http.Error(w, "upstream", http.StatusBadGateway)
+			return
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != 200 {
+			http.Error(w, "upstream "+resp.Status, resp.StatusCode)
+			return
+		}
+		body, err = io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+		if err != nil {
+			http.Error(w, "upstream", http.StatusBadGateway)
+			return
+		}
+		radarCache.Lock()
+		if len(radarCache.m) > 600 { // ~15MB tope; FIFO tosco pero suficiente
+			for k := range radarCache.m {
+				delete(radarCache.m, k)
+				break
+			}
+		}
+		radarCache.m[rest] = body
+		radarCache.Unlock()
+	}
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", "public, max-age=1800")
+	w.Write(body)
 }
 
 // interpAt interpola la posición en `at` sobre puntos cronológicos.

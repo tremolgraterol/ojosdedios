@@ -21,7 +21,7 @@ export const state = {
   meteo: { pts: [], at: 0, world: null, local: null }, // campos meteo (meteo.js)
 };
 export const TRAIL_REFRESH_MS = 45000;
-export const visible = { aircraft: true, vessel: true, camera: true, event: true, quake: true, volcano: true, news: true, satellite: true, threat: true, attack: true, airport: true, meteo: false };
+export const visible = { aircraft: true, vessel: true, camera: true, event: true, quake: true, volcano: true, news: true, satellite: true, threat: true, attack: true, airport: true, meteo: false, radar: false, parts: false };
 export const ALT_EXAG = 8;
 
 export const KIND_COLOR = {

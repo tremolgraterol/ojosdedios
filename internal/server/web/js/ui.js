@@ -1,7 +1,8 @@
 // ui.js — consola: panel de capas, búsqueda, stats, statusbar, vistas.
 import { state, visible, propFilter, KIND_COLOR } from "./state.js";
 import { toast, esc, flagImg, wireAlerts } from "./util.js";
-import { syncMeteo } from "./meteo.js";
+import { syncMeteo, setParticles } from "./meteo.js";
+import { syncRadar } from "./radar.js";
 import { render2D } from "./map2d.js";
 import { init3D } from "./view3d.js";
 import { trackPopupHTML, selectInDock } from "./popup.js";
@@ -172,12 +173,27 @@ function buildPanel() {
         <input id="f-country" maxlength="2" placeholder="país ISO" value="${propFilter.country}"/>
       </div>
       <div id="f-matches"></div>`;
-    // AMBIENTE — capa meteo premium (open-meteo)
+    // AMBIENTE — capas premium: meteo (campo), radar animado, partículas
     html += `<div class="lp-group">AMBIENTE <i data-lucide="lock"></i></div>
       <div class="lrow frow${visible.meteo ? " on" : ""}" data-meteo="1">
         <span class="lr-dot" style="background:#7fc9ff"></span>
         <i class="lr-ico" data-lucide="wind"></i>
         <span class="lr-name">meteo · viento/mar</span>
+      </div>
+      <div class="lrow frow${visible.radar ? " on" : ""}" data-radar="1">
+        <span class="lr-dot" style="background:#8a97ff"></span>
+        <i class="lr-ico" data-lucide="radar"></i>
+        <span class="lr-name">radar · lluvia</span>
+      </div>
+      <div id="radar-tl" class="rtime" style="display:${visible.radar ? "" : "none"}">
+        <button id="rt-play" class="rt-btn" title="play/pausa"><i data-lucide="pause"></i></button>
+        <input id="rt-range" class="rt-range" type="range" min="0" value="0"/>
+        <span id="rt-label"></span>
+      </div>
+      <div class="lrow frow${visible.parts ? " on" : ""}" data-parts="1">
+        <span class="lr-dot" style="background:#9ff5ff"></span>
+        <i class="lr-ico" data-lucide="tornado"></i>
+        <span class="lr-name">viento ~ partículas</span>
       </div>`;
   }
   el.innerHTML = html;
@@ -247,6 +263,20 @@ function buildPanel() {
     mrow.classList.toggle("on", visible.meteo);
     if (!visible.meteo) state.meteo.pts = []; // apagar = soltar los datos
     syncMeteo();
+  });
+  // radar animado: frames RainViewer + timeline en el dock
+  const rrow = el.querySelector("[data-radar]");
+  if (rrow) rrow.addEventListener("click", () => {
+    visible.radar = !visible.radar;
+    rrow.classList.toggle("on", visible.radar);
+    syncRadar();
+  });
+  // partículas de viento: advectadas por el campo u/v (necesita grilla)
+  const prow = el.querySelector("[data-parts]");
+  if (prow) prow.addEventListener("click", () => {
+    setParticles(!visible.parts);
+    prow.classList.toggle("on", visible.parts);
+    syncMeteo(); // si meteo está apagada, igual hace falta el campo
   });
 }
 

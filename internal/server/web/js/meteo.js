@@ -237,7 +237,7 @@ function blurLine(src, dst, w, h, r, horiz) {
 /* ---------- ciclo de actualización ---------- */
 
 async function syncMeteo(forceWorld) {
-  if (!visible.meteo || !state.authed || !state.mapReady) return;
+  if (!(visible.meteo || visible.parts) || !state.authed || !state.mapReady) return;
   if (fetching) return;
   fetching = true;
   try {
@@ -272,7 +272,7 @@ async function syncMeteo(forceWorld) {
 function initMeteo() {
   // muestreo perezoso: solo al terminar de mover el mapa
   state.map.on("moveend", () => {
-    if (!visible.meteo || !state.authed) return;
+    if (!(visible.meteo || visible.parts) || !state.authed) return;
     clearTimeout(debounce);
     debounce = setTimeout(() => syncMeteo(false), 800);
   });
@@ -281,9 +281,102 @@ function initMeteo() {
   window.addEventListener("ojo:auth", e => {
     if (!e.detail.authed) {
       visible.meteo = false;
+      setParticles(false);
       state.meteo = { pts: [], at: 0, world: null, local: null };
     }
   });
 }
 
-export { initMeteo, syncMeteo, sampleMeteo };
+/* ---------- viento ~ partículas advectadas por el campo u/v ----------
+   Canvas overlay sobre #map2d: cada partícula vive en lon/lat, se mueve
+   hacia donde VA el viento (−u,−v — meteo reporta "de dónde viene"),
+   y dibuja un streak en pantalla. Trails vía destination-out fade;
+   el canvas se limpia en cada movimiento del mapa. */
+const P = { on: false, cv: null, ctx: null, parts: [], raf: 0, w: 0, h: 0, t: 0 };
+const P_COUNT = 700, P_AGE = 90, P_SPEED = 2.6; // ×real — el flujo se siente
+
+function partSize() {
+  const box = document.getElementById("map2d");
+  if (!P.cv || !box) return;
+  P.w = P.cv.width = box.clientWidth;
+  P.h = P.cv.height = box.clientHeight;
+}
+
+function partInit() {
+  const box = document.getElementById("map2d");
+  if (!box || P.cv) return;
+  P.cv = document.createElement("canvas");
+  P.cv.id = "fx-particles";
+  box.appendChild(P.cv);
+  P.ctx = P.cv.getContext("2d");
+  // el trail vive en espacio de pantalla → pan/zoom lo invalida: limpiar
+  state.map.on("move", () => { if (P.ctx) P.ctx.clearRect(0, 0, P.w, P.h); });
+  state.map.on("resize", partSize);
+}
+
+function spawn(q) {
+  const g = state.meteo.local || state.meteo.world;
+  if (!g) return;
+  const [w, s, e, n] = g.bbox;
+  q.lon = w + Math.random() * (e - w);
+  q.lat = s + Math.random() * (n - s);
+  q.age = Math.random() * P_AGE | 0;
+}
+
+function windAt(g, lon, lat) {
+  const [w, s, e, n] = g.bbox;
+  const fc = (lon - w) / (e - w), fr = (lat - s) / (n - s);
+  if (fc < 0 || fc > 1 || fr < 0 || fr > 1) return null;
+  const u = bilinear(g, p => p.u, fc, fr), v = bilinear(g, p => p.v, fc, fr);
+  return u == null ? null : [u, v];
+}
+
+// color del streak por velocidad — más brillante que la rampa de campo
+function partColor(kn) {
+  return kn < 8 ? "rgba(140,210,255,0.42)" : kn < 16 ? "rgba(0,229,255,0.62)"
+    : kn < 25 ? "rgba(255,213,74,0.72)" : kn < 33 ? "rgba(255,154,60,0.8)"
+    : "rgba(255,77,77,0.85)";
+}
+
+function partTick(t) {
+  P.raf = requestAnimationFrame(partTick);
+  if (!P.on || !state.map || state.is3d) { P.t = t; return; }
+  const ctx = P.ctx;
+  partSize();
+  const g = state.meteo.local || state.meteo.world;
+  if (!g || !g.at) { ctx.clearRect(0, 0, P.w, P.h); return; }
+  if (!P.parts.length)
+    for (let i = 0; i < P_COUNT; i++) { const q = {}; spawn(q); P.parts.push(q); }
+  const dt = Math.min(50, t - (P.t || t)) / 1000; P.t = t;
+  // kn → °/s (≈0.514 m/s; 1°lat=111.32km) ×P_SPEED liveliness
+  const kLat = 0.5144 * P_SPEED / 111320 * dt;
+  ctx.globalCompositeOperation = "destination-out";
+  ctx.fillStyle = "rgba(0,0,0,0.09)";
+  ctx.fillRect(0, 0, P.w, P.h);
+  ctx.globalCompositeOperation = "source-over";
+  ctx.lineWidth = 1.1; ctx.lineCap = "round";
+  for (const q of P.parts) {
+    const wv = windAt(g, q.lon, q.lat);
+    if (!wv || ++q.age > P_AGE) { spawn(q); continue; }
+    const [u, v] = wv, sp = Math.hypot(u, v);
+    if (sp < 1.2) { spawn(q); continue; } // calma → nace en otro sitio
+    const a = state.map.project([q.lon, q.lat]);
+    q.lon -= u * kLat / Math.cos(q.lat * Math.PI / 180); // −u,−v: hacia
+    q.lat -= v * kLat;                                   // donde sopla
+    const b = state.map.project([q.lon, q.lat]);
+    ctx.strokeStyle = partColor(sp);
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+  }
+}
+
+function setParticles(on) {
+  visible.parts = on;
+  P.on = on;
+  if (on) {
+    if (!P.cv) partInit();
+    partSize();
+    if (!P.raf) P.raf = requestAnimationFrame(partTick);
+  } else if (P.ctx) P.ctx.clearRect(0, 0, P.w, P.h);
+}
+
+export { initMeteo, syncMeteo, sampleMeteo, setParticles };
