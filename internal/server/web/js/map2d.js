@@ -3,9 +3,8 @@ import { state, visible, passesFilter, EMPTY_FC, KIND_COLOR } from "./state.js";
 import { displayPos } from "./motion.js";
 import { hexA, toast, havKm, esc } from "./util.js";
 import { buildAcIcons, iconCanvas3D, buildAtlas, getAtlas, iconKey, iconSize } from "./icons.js";
-import { trackPopupHTML, cameraPopupHTML, meteoPopupHTML, enrichPopup, enrichWeather, airportLink, selectInDock, clearSelection } from "./popup.js";
+import { trackPopupHTML, cameraPopupHTML, meteoPopupHTML, enrichPopup, enrichWeather, selectInDock, clearSelection } from "./popup.js";
 import { sampleMeteo } from "./meteo.js";
-import { loadRoute } from "./view3d.js";
 
 /* ---------- estilo del basemap ---------- */
 
@@ -189,20 +188,16 @@ function init2D() {
       // ficha viva en el dock SELECCIÓN — tickSelCard refresca data-lv
       selectInDock(trackPopupHTML(p), p, hit.geometry.coordinates);
       loadHistory(p.id);
-      loadRoute(p.id, async rt => {
-        const el = document.getElementById("selbox");
-        const [o, d] = await Promise.all([
-          rt.origin ? airportLink(rt.origin) : "?",
-          rt.destination ? airportLink(rt.destination) : "?",
-        ]);
-        // la ficha pudo cambiar a otro track mientras resolvía la ruta
-        if (el && state.selCard && state.selCard.id === p.id) el.insertAdjacentHTML("beforeend",
-          `<div class="ib-row">ruta: ${o} → ${d}</div>`);
-        if (rt.origin) {
+      // La fila "ruta" de la ficha la inserta enrichRoute (popup.js — paridad
+      // con 3D). Aquí solo etiquetamos el marcador de origen con el ICAO.
+      fetch(`/api/aircraft/${encodeURIComponent(p.id)}/route`)
+        .then(r => r.ok ? r.json() : null)
+        .then(rt => {
+          if (!rt || !rt.origin || !state.selCard || state.selCard.id !== p.id) return;
           originCode = `✈ ${rt.origin}`;
           if (originCoord) setOriginMarker(originCoord, originCode);
-        }
-      });
+        })
+        .catch(() => {});
     });
     // cursor pointer sobre entidades (throttle 150ms) + coords al statusbar
     let _hoverAt = 0;

@@ -137,6 +137,7 @@ async function refreshTrails() {
       fresh.set(f.properties.id, g.type === "MultiLineString" ? g.coordinates : [g.coordinates]);
     }
     state.trails = fresh;
+    state._trailsVer = (state._trailsVer || 0) + 1; // versión: rebuild 3D solo si cambia
     state.dirtyTr = state.dirty3D = true;
   } catch { /* sin histórico aún — conserva lo que haya */ }
 }

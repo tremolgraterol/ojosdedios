@@ -1,9 +1,8 @@
 // view3d.js — globo Cesium: BillboardCollection/PointPrimitive + trails + arcos.
 import { state, visible, passesFilter, KIND_COLOR, altExag } from "./state.js";
 import { displayPos } from "./motion.js";
-import { esc, flagImg } from "./util.js";
 import { iconCanvas3D, classifyAircraft } from "./icons.js";
-import { photoHTML, enrichPopup, airportInfo, vesselSVGInner, clearSelection } from "./popup.js";
+import { clearSelection, trackPopupHTML, selectInDock } from "./popup.js";
 
 /* ---------- vista 3D Cesium ---------- */
 
@@ -97,53 +96,22 @@ const primMap = new Map();  // trackID -> {b, l, _ll0.._hd, _lbl}
 
 const primCams = new Map(); // camID -> point
 
+let _tr3dVer = -1, _tr3dLodV = null, _tr3dN = -1; // versión rastros + LOD + nº tracks
+
 /* ---------- panel de identificación (3D) ---------- */
 
+// Ficha 3D = LA MISMA tarjeta que 2D (trackPopupHTML + selectInDock):
+// mismos campos, foto, enriquecimiento (specs/clima/ruta/registro) y
+// slide-in. Lo único específico del globo: modelo glTF, indicador de
+// selección y rastro histórico.
 function showInfoPanel(f) {
   const p = f.properties;
   const box = document.getElementById("selbox");
-  // foto de la ficha: aeronave → planespotters (por ICAO24), barco → wikimedia
-  let photo = "";
-  if (p.kind === "aircraft") {
-    const icao = (p.id.split(":")[1] || "").toLowerCase();
-    if (icao) photo = photoHTML(`/api/photo?icao=${icao}${p.reg ? "&reg=" + encodeURIComponent(p.reg) : ""}${p.icaoType ? "&type=" + encodeURIComponent(p.icaoType) : ""}`);
-  } else if (p.kind === "vessel") {
-    const mmsi = p.id.split(":")[1] || "";
-    // foto verificada por MMSI/IMO en Wikidata (el CDN de MT murió)
-    photo = photoHTML(
-      `/api/photo?mmsi=${encodeURIComponent(mmsi)}${p.imo ? "&imo=" + encodeURIComponent(p.imo) : ""}`,
-      true, vesselSVGInner(p.shipType));
-  }
-  const rows = [
-    p.callsign ? `<div class="ib-title">${esc(p.callsign)}</div>` : "",
-    photo,
-    `<div class="ib-row">${esc(p.id)} · ${esc(p.source)}</div>`,
-    p.emerg ? `<div class="ib-row" style="color:#ff2dd0;font-weight:700">🚨 ${esc(p.emerg)} · squawk ${esc(p.squawk)}</div>` : "",
-    p.countryName ? `<div class="ib-row">${flagImg(p)} ${esc(p.countryName)}</div>` : "",
-    `<div class="ib-row">alt <b data-lv="alt">${Math.round(p.alt_m || 0)}m</b> · vel <b data-lv="vel">${(p.speed_ms || 0).toFixed(1)}m/s</b> · rumbo <b data-lv="rumbo">${Math.round(p.heading_deg || 0)}°</b></div>`,
-    p.reg ? `<div class="ib-row">reg: ${esc(p.reg)}</div>` : "",
-    p.icaoType ? `<div class="ib-row">tipo: ${esc(p.icaoType)}</div>` : "",
-    p.squawk ? `<div class="ib-row">squawk: ${esc(p.squawk)}</div>` : "",
-    p.military ? `<div class="ib-row" style="color:#ff6b5e">⚠ MILITAR</div>` : "",
-    p.shipName ? `<div class="ib-row">barco: ${esc(p.shipName)}</div>` : "",
-    p.imo ? `<div class="ib-row">imo: ${esc(String(p.imo))}</div>` : "",
-    p.shipDest ? `<div class="ib-row">destino: ${esc(p.shipDest)}</div>` : "",
-    p.shipDims ? `<div class="ib-row">dims: ${esc(p.shipDims)} m</div>` : "",
-    p.eta ? `<div class="ib-row">eta: ${esc(p.eta)}</div>` : "",
-    `<div class="ib-row" id="ib-route">ruta: consultando…</div>`,
-  ].filter(Boolean).join("");
-  box.innerHTML = `<button class="ib-x">×</button>` + rows;
-  box.animate( // entrada tipo FR24 — misma firma que selectInDock (2D)
-    [{ opacity: 0, transform: "translateX(16px)" },
-     { opacity: 1, transform: "translateX(0)" }],
-    { duration: 230, easing: "cubic-bezier(.22,.9,.3,1)" });
-  box.querySelector(".ib-x").addEventListener("click", hideInfoPanel);
-  document.getElementById("sec-sel")?.classList.remove("closed");
-  // ficha viva — tickSelCard refresca; onExpire suelta cámara+modelo si expira
-  state.selCard = { el: box, id: p.id, onExpire: hideInfoPanel };
-  attachSelModel(p.id); // modelo 3D real que sigue al track
-  enrichPopup(box, p, f.geometry && f.geometry.coordinates); // specs/clima (api-ninjas)
-  highlight3DTrail(f); // rastro live al instante
+  selectInDock(trackPopupHTML(p), p, f.geometry && f.geometry.coordinates);
+  state.selectedTrack = p.id; // el anillo 2D sigue marcando al volver a 2D
+  if (state.selCard) state.selCard.onExpire = hideInfoPanel;
+  attachSelModel(p.id); // modelo 3D real + anillo/haz de selección
+  highlight3DTrail(f);  // rastro live al instante
   // upgrade: histórico completo del servidor
   fetch(`/api/tracks/${encodeURIComponent(p.id)}/history?limit=300`)
     .then(r => r.json())
@@ -163,18 +131,6 @@ function showInfoPanel(f) {
       }));
     })
     .catch(() => {});
-  loadRoute(p.id, async rt => {
-    const el = document.getElementById("ib-route");
-    if (!el || box.dataset.sel !== p.id) return; // ficha ya cambió de track
-    const [o, d] = await Promise.all([
-      rt.origin ? airportInfo(rt.origin) : { label: "?", iata: "" },
-      rt.destination ? airportInfo(rt.destination) : { label: "?", iata: "" },
-    ]);
-    const link = (a) => a.iata
-      ? `<a href="https://www.flightradar24.com/airport/${encodeURIComponent(a.iata.toLowerCase())}" target="_blank" rel="noopener" style="color:#ffb020">${esc(a.label)} ↗</a>`
-      : esc(a.label);
-    el.innerHTML = `ruta: ${link(o)} → ${link(d)}`;
-  });
 }
 
 let trailsCol = null, selTrail3D = [];
@@ -312,6 +268,59 @@ let selModelPrim = null;  // Cesium.Model primitive suelto
 let selModelId = null;
 let selModelNativeR = 30;
 let selModelGen = 0;      // mata cargas glb obsoletas
+let selRingEnt = null, selBeamEnt = null; // indicador de selección (paridad 2D)
+
+/* ---------- indicador de selección 3D ----------
+   Equivalente del anillo pulsante de 2D: anillo en la superficie +
+   haz vertical hasta la aeronave — proyecta dónde está el objetivo
+   aunque el modelo esté lejos/ocluido. CallbackProperty = se mueve solo. */
+
+function attachSelIndicator(id) {
+  releaseSelIndicator();
+  const groundPos = () => {
+    const t = state.tracks.get(id);
+    if (!t) return null;
+    const [lon, lat] = displayPos(t.properties);
+    return Cesium.Cartesian3.fromDegrees(lon, lat, 30);
+  };
+  const ringR = () => {
+    const t = state.tracks.get(id);
+    const alt = (t && t.properties.alt_m) || 0;
+    // radio ∝ altitud: avión en crucero proyecta un anillo amplio
+    return Math.max(3000, alt * 0.6) * (1 + 0.18 * Math.sin(Date.now() / 260));
+  };
+  selRingEnt = state.viewer.entities.add({
+    position: new Cesium.CallbackProperty(groundPos, false),
+    ellipse: {
+      semiMajorAxis: new Cesium.CallbackProperty(ringR, false),
+      semiMinorAxis: new Cesium.CallbackProperty(ringR, false),
+      height: 30,
+      material: Cesium.Color.CYAN.withAlpha(0.10),
+      outline: true,
+      outlineColor: Cesium.Color.CYAN.withAlpha(0.85),
+      outlineWidth: 2.5,
+    },
+  });
+  selBeamEnt = state.viewer.entities.add({
+    polyline: {
+      positions: new Cesium.CallbackProperty(() => {
+        const g = groundPos();
+        const r = selModelCartesian(id);
+        return g && r ? [g, r.pos] : [];
+      }, false),
+      width: 1.6,
+      material: Cesium.Color.CYAN.withAlpha(0.35),
+    },
+  });
+}
+
+function releaseSelIndicator() {
+  if (state.viewer) {
+    if (selRingEnt) state.viewer.entities.remove(selRingEnt);
+    if (selBeamEnt) state.viewer.entities.remove(selBeamEnt);
+  }
+  selRingEnt = selBeamEnt = null;
+}
 let selRegime = false;    // latch de régimen (histéresis)
 let selCamCtl = null;     // ajustes del controlador guardados mientras se sigue
 const _selHpr = new Cesium.HeadingPitchRoll();
@@ -323,13 +332,15 @@ function modelUrlFor(p) {
   return null;
 }
 
+const _selC3 = new Cesium.Cartesian3(); // scratch — se reusa cada frame
+
 function selModelCartesian(id) {
   const t = state.tracks.get(id);
   if (!t) return null;
   const p = t.properties;
   const [lon, lat] = displayPos(p);
   const alt = (p.alt_m || 0) * altExag(p.kind) + (p.kind === "vessel" ? 2 : 0);
-  return { pos: Cesium.Cartesian3.fromDegrees(lon, lat, alt), p };
+  return { pos: Cesium.Cartesian3.fromDegrees(lon, lat, alt, undefined, _selC3), p };
 }
 
 // true cuando el modelo real es el visual (billboard del ancla → transparente)
@@ -393,6 +404,7 @@ function attachSelModel(id) {
   // cámara detrás-arriba y la pega al objeto cada frame.
   state.viewer.camera.cancelFlight();
   state.viewer.trackedEntity = selModelEnt;
+  attachSelIndicator(id); // anillo superficie + haz — paridad con anillo 2D
   if (url) loadSelModel(id, url, p);
   state.viewer.scene.maximumRenderTimeChange = 0; // render continuo → suave
   state.dirty3D = true;
@@ -456,6 +468,7 @@ function releaseSelModel() {
     state.viewer.entities.remove(selModelEnt);
   }
   selModelEnt = null; selModelId = null; selRegime = false;
+  releaseSelIndicator();
   if (selCamCtl && state.viewer) {
     const ctl = state.viewer.scene.screenSpaceCameraController;
     ctl.inertiaZoom = selCamCtl.iz; ctl.minimumZoomDistance = selCamCtl.mz;
@@ -471,18 +484,12 @@ function hideInfoPanel() {
   clearSelTrail3D();
 }
 
-async function loadRoute(id, cb) {
-  if (!id.startsWith("icao:")) return;
-  try {
-    const r = await fetch(`/api/aircraft/${encodeURIComponent(id)}/route`);
-    if (!r.ok) return;
-    const j = await r.json();
-    cb(j);
-  } catch { /* sin ruta */ }
-}
-
 // 10km reales ≈ invisibles a escala planeta (0.15% del radio). Todos los
 // trackers exageran altura para que sea perceptible — infobox muestra la real.
+
+const _mvC3 = new Cesium.Cartesian3(); // scratch — los setters de
+// position (billboard/label/point) clonan internamente: reusarlo
+// elimina ~30k allocs por tick de movimiento.
 
 function move3D() {
   if (!state.is3d || !state.viewer || !primMap || primMap.size === 0) return;
@@ -491,9 +498,10 @@ function move3D() {
     if (!f || !ent.b.show) continue;
     const p = f.properties;
     const [plon, plat] = displayPos(p);
-    const pos = Cesium.Cartesian3.fromDegrees(plon, plat, (p.alt_m || 0) * altExag(p.kind));
-    ent.b.position = pos;
-    if (ent.l) ent.l.position = pos;
+    Cesium.Cartesian3.fromDegrees(plon, plat,
+      (p.alt_m || 0) * altExag(p.kind), undefined, _mvC3);
+    ent.b.position = _mvC3;
+    if (ent.l) ent.l.position = _mvC3;
   }
   state.viewer.scene.requestRender(); // governor: repinta tras mutar primitivas
 }
@@ -533,7 +541,9 @@ function render3D() {
       const varChanged = ent._var !== variant || ent._ik !== iconKind;
       // dead reckoning: la primitiva se mueve cada tick aunque el fix no cambie
       const [plon, plat] = displayPos(p);
-      const pos = Cesium.Cartesian3.fromDegrees(plon, plat, (p.alt_m || 0) * altExag(p.kind));
+      Cesium.Cartesian3.fromDegrees(plon, plat,
+        (p.alt_m || 0) * altExag(p.kind), undefined, _mvC3);
+      const pos = _mvC3;
       ent.b.position = pos;
       if (ent.l) ent.l.position = pos;
       if (!moved && !varChanged) continue;
@@ -553,7 +563,8 @@ function render3D() {
     if (!show) continue;
     seen.add(p.id);
     const [plon, plat] = displayPos(p);
-    const pos = Cesium.Cartesian3.fromDegrees(plon, plat, (p.alt_m || 0) * altExag(p.kind));
+    const pos = Cesium.Cartesian3.fromDegrees(plon, plat,
+      (p.alt_m || 0) * altExag(p.kind), undefined, _mvC3);
     const rot = Cesium.Math.toRadians(-(p.heading_deg || 0));
     const grounded = p.kind === "aircraft" && p.on_ground;
     const mil = (p.military || p.naval) && !grounded;
@@ -611,9 +622,14 @@ function render3D() {
       primMap.delete(id);
     }
   }
-  // rastros: una PolylineCollection (primitiva única) — miles de líneas
-  if (now - (state._tr3dAt || 0) > 10000) {
-    state._tr3dAt = now;
+  // rastros: rebuild SOLO cuando llegan datos nuevos (o cruza el LOD de
+  // altitud) — antes rebuild total cada 10s = freeze periódico visible
+  const lodV = camAlt < 15e6;
+  if ((state._trailsVer || 0) !== _tr3dVer || lodV !== _tr3dLodV
+      || state.tracks.size !== _tr3dN) { // tracks.size cubre adds/removes (arcos ataque)
+    _tr3dVer = state._trailsVer || 0;
+    _tr3dLodV = lodV;
+    _tr3dN = state.tracks.size;
     rebuild3DTrails();
   }
   // cámaras → PointPrimitiveCollection
@@ -634,4 +650,4 @@ function render3D() {
   state.viewer.scene.requestRender();
 }
 
-export { init3D, render3D, move3D, showInfoPanel, hideInfoPanel, loadRoute };
+export { init3D, render3D, move3D, showInfoPanel, hideInfoPanel };

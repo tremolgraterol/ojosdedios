@@ -192,6 +192,8 @@ body { display: flex; flex-direction: column; }
   display: flex; align-items: center; gap: 8px;
   margin: 6px 0 2px; font-size: 12px;
 }
+.pp-route { margin: 4px 0 2px; font-size: 12px; }
+.pp-route a { color: var(--c-hi); }
 .pp-logo { height: 22px; max-width: 90px; object-fit: contain; }
 
 .spacer { flex: 1; }

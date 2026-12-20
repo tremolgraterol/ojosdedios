@@ -292,7 +292,7 @@ async function enrichPopup(el, p, coords) {
   // abortan (doble-click = 3 aperturas → sin esto se triplicaban las filas)
   const seq = (el._enrichSeq = (el._enrichSeq || 0) + 1);
   hydratePhotos(el);
-  if (p.kind === "aircraft") enrichAircraft(el, p, seq);
+  if (p.kind === "aircraft") { enrichAircraft(el, p, seq); enrichRoute(el, p, seq); }
   else if (p.kind === "vessel") {
     enrichVessel(el, p, seq);
     if (coords) enrichWeather(el, coords[1], coords[0], seq);
@@ -423,6 +423,30 @@ async function enrichAircraftCard(el, p, seq) {
       if (ib) ib.insertAdjacentHTML("afterend", `<div class="pp-grid">${rows}</div>`);
     }
   } catch { /* sin key/red → silencio */ }
+}
+
+// Ruta del vuelo (origen → destino, OpenSky vía /api/aircraft/{id}/route)
+// — compartida 2D/3D: antes solo existía en la ficha 3D (ib-route).
+async function enrichRoute(el, p, seq) {
+  if (!p.id.startsWith("icao:")) return;
+  try {
+    const r = await fetch(`/api/aircraft/${encodeURIComponent(p.id)}/route`);
+    if (!r.ok) return;
+    const rt = await r.json();
+    if (!rt || (!rt.origin && !rt.destination)) return;
+    const [o, d] = await Promise.all([
+      rt.origin ? airportInfo(rt.origin) : { label: "?", iata: "" },
+      rt.destination ? airportInfo(rt.destination) : { label: "?", iata: "" },
+    ]);
+    if (staleCard(el, p, seq)) return;
+    const link = a => a.iata
+      ? `<a href="https://www.flightradar24.com/airport/${encodeURIComponent(a.iata.toLowerCase())}" target="_blank" rel="noopener">${esc(a.label)} ↗</a>`
+      : esc(a.label);
+    el.querySelectorAll(".pp-route").forEach(n => n.remove());
+    const meta = el.querySelector(".popup-meta");
+    if (meta) meta.insertAdjacentHTML("beforebegin",
+      `<div class="pp-route">${link(o)} → ${link(d)}</div>`);
+  } catch { /* sin ruta */ }
 }
 
 // Clima local en fichas de barco/cámara/aeropuerto.
