@@ -4,6 +4,7 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
+	"fmt"
 	"io"
 	"io/fs"
 	"log"
@@ -85,7 +86,26 @@ func (s *Server) routes() {
 		root = http.Dir(dir)
 		log.Printf("[web] sirviendo frontend desde disco: %s", dir)
 	}
-	s.mux.Handle("/", http.FileServer(root))
+	// no-cache en TODO lo estático: sin él el navegador aplica caché
+	// heurística y sirve style.css/js viejos tras cada deploy (los
+	// assets embebidos no llevan hash en la URL). El FS embebido no
+	// tiene Last-Modified → ETag = mtime del binario: mismo binario,
+	// 304 barato; binario nuevo, todo fresco.
+	etag := `"dev"`
+	if exe, err := os.Executable(); err == nil {
+		if st, err := os.Stat(exe); err == nil {
+			etag = fmt.Sprintf(`"b%x"`, st.ModTime().UnixNano())
+		}
+	}
+	s.mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("ETag", etag)
+		if r.Header.Get("If-None-Match") == etag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		http.FileServer(root).ServeHTTP(w, r)
+	}))
 	s.mux.HandleFunc("GET /api/config", s.handleConfig)
 	s.mux.HandleFunc("GET /api/tracks", s.handleTracks)
 	s.mux.HandleFunc("GET /api/tracks/{id}/history", s.handleHistory)
