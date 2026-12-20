@@ -58,6 +58,7 @@ function trackPopupHTML(p) {
       kv("id", p.id), kv("reg", p.reg), kv("tipo", p.icaoType),
       kv("alt", Math.round(p.alt_m || 0) + " m", "alt"), kv("vel", (p.speed_ms || 0).toFixed(1) + " m/s", "vel"),
       kv("rumbo", Math.round(p.heading_deg || 0) + "°", "rumbo"), kv("squawk", p.squawk),
+      kv("estado", p.on_ground ? "en tierra" : "en vuelo", "estado"),
       kv("src", p.source), kv("act", (p.updated_at || "").slice(11, 19) + "Z", "act"),
     ].join("");
     return `<div class="popup-title">${p.emerg ? '<i data-lucide="siren"></i> ' : ""}<i data-lucide="plane"></i> ${esc(p.callsign || p.id)}</div>` +
@@ -150,6 +151,7 @@ function liveVal(key, p) {
     case "proa":  return p.hdgTrue >= 0 && Math.round(p.hdgTrue) !== Math.round(p.heading_deg || 0)
                     ? Math.round(p.hdgTrue) + "°" : "—";
     case "rot":   return p.rot != null ? p.rot.toFixed(1) + "°/min" : "—";
+    case "estado": return p.on_ground ? "en tierra" : "en vuelo";
     case "act":   return (p.updated_at || "").slice(11, 19) + "Z";
     case "pos":   return null; // pos se pone en el título si hace falta
     default:      return null;
