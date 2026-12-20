@@ -133,6 +133,10 @@ function showInfoPanel(f) {
     `<div class="ib-row" id="ib-route">ruta: consultando…</div>`,
   ].filter(Boolean).join("");
   box.innerHTML = `<button class="ib-x">×</button>` + rows;
+  box.animate( // entrada tipo FR24 — misma firma que selectInDock (2D)
+    [{ opacity: 0, transform: "translateX(16px)" },
+     { opacity: 1, transform: "translateX(0)" }],
+    { duration: 230, easing: "cubic-bezier(.22,.9,.3,1)" });
   box.querySelector(".ib-x").addEventListener("click", hideInfoPanel);
   document.getElementById("sec-sel")?.classList.remove("closed");
   // ficha viva — tickSelCard refresca; onExpire suelta cámara+modelo si expira

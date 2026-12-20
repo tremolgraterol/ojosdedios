@@ -379,6 +379,23 @@ button.filter:not(.on) { opacity: 0.45; }
 .al-row.bad { border-left-color: var(--c-bad); background: rgba(255, 0, 64, 0.10); }
 .al-row.bad .al-m { color: #ffb3c0; font-weight: 600; }
 
+/* ── movimiento coherente (estilo FR24): las superficies ENTRAN suave,
+   nada aparece de golpe. Entradas cortas (150-250ms) ease-out; los
+   cierres siguen instantáneos — velocidad de consola, suavidad de app. */
+@keyframes ojoIn  { from { opacity: 0; transform: translateY(-5px); } }
+@keyframes ojoInX { from { opacity: 0; transform: translateX(-10px); } }
+@keyframes ojoImg { from { opacity: 0; } }
+.rsec:not(.closed) .rbody { animation: ojoIn .18s ease-out; }
+.al-row { animation: ojoInX .2s ease-out; }
+.pp-media img, .pp-media svg, .pp-media iframe { animation: ojoImg .28s ease-out; }
+#lpanel .lrow, #lpanel .fhit { transition: background .12s ease, opacity .15s ease; }
+.al-row.clk { transition: background .12s ease; }
+#lpanel .frow, #lpanel .fsearch, #lpanel .fcty { transition: outline-color .15s ease; }
+#selbox .popup-title { border-bottom: 1px solid rgba(0,229,255,.14); padding-bottom: 5px; }
+@media (prefers-reduced-motion: reduce) {
+  .rsec .rbody, .al-row, .pp-media img { animation: none !important; }
+}
+
 /* STATUSBAR — pulso del sistema, siempre visible abajo */
 #statusbar {
   flex: none; height: 26px;

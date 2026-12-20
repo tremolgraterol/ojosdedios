@@ -530,6 +530,11 @@ function selectInDock(html, p, coords) {
   const box = document.getElementById("selbox");
   if (!box) return;
   box.innerHTML = html;
+  // entrada tipo FR24: la ficha se desliza desde el borde del panel
+  box.animate(
+    [{ opacity: 0, transform: "translateX(16px)" },
+     { opacity: 1, transform: "translateX(0)" }],
+    { duration: 230, easing: "cubic-bezier(.22,.9,.3,1)" });
   document.getElementById("sec-sel")?.classList.remove("closed");
   if (p && p.id) {
     state.selCard = { el: box, id: p.id };
